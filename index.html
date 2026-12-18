@@ -1304,7 +1304,8 @@ function renderChk() {
     const tops = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b, f = B.plans && B.plans.size ? floorsB(B) : []; const top = f.length ? (f[f.length - 1].z + f[f.length - 1].h) / 1000 : 0; return { b, top }; });
     const mx = Math.max(...tops.map(t => t.top)), nmax = Math.max(...S.bldgs.map(b => aboveRows(b).length));
     const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
-    items.push([S.ov && S.ov.height ? (Math.abs(mx - S.ov.height) < 0.5 ? 'warn' : 'bad') : 'warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '') + ' · 단면도가 없어 모두 가정값' + (sug && Math.abs(mx - S.ov.height) >= 0.5 ? ` → 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정)` : '')]);
+    // 층고 근거(단면도·입면도·평면 레벨)가 없으면 가정값이므로 실패(✕)가 아니라 추정(⚠). 공통 층고는 현장 자료가 말할 때만 쓰므로 자동으로 넣지 않고 제안만
+    items.push(['warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '') + ' · 층고 근거(단면도·입면도 레벨) 없음 → 모두 가정값으로 추정' + (sug && Math.abs(mx - S.ov.height) >= 0.5 ? ` · 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정, 층 구성 표에서 입력)` : '')]);
   }
   else if (!S.multi && S.plans.size && S.rows.length) items.push(...singleChk());
   { const F = facadeStats(); if (F.length) { const anyBlank = F.some(f => f.blank > 15), anyEv = F.some(f => f.ev);
