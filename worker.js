@@ -149,6 +149,9 @@ self.onmessage = async ev => {
         say(`벽·슬래브 인식 중 ${++k}/${m.use.length}`);
         const walls = C.detectWalls(flat, c, wallIds, { tmin: m.opt.tmin, tmax: m.opt.tmax });
         const wallsX = xIds.length ? C.detectWalls(flat, { x0: c.x0 - 3000, y0: c.y0 - 3000, x1: c.x1 + 3000, y1: c.y1 + 3000 }, xIds, { tmin: Math.min(m.opt.tmin, 40), tmax: m.opt.tmax }) : { rects: [], cols: [] };
+        // 긴 구조벽 선이 여러 벽의 한쪽 면일 때 빠지는 벽(사선 옹벽 등): 3D·외피에만 더함(외곽선·평면 맞춤·층 묶음은 위 구조벽 그대로)
+        if (walls.extra && walls.extra.length) wallsX.rects.push(...walls.extra);
+        delete walls.extra;
         // 창호(CW·창·문) 선이 지나는 자리: 500mm 칸마다 한 점(외피가 유리인지 판단하는 근거)
         const openPts = []; { const seen = new Set(), Sg = flat.seg;
           for (let i = 0; i < flat.segL.length; i++) { if (!openUse[flat.segL[i]]) continue; const ax = Sg[4 * i], ay = Sg[4 * i + 1], bx = Sg[4 * i + 2], by = Sg[4 * i + 3];

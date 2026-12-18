@@ -273,8 +273,8 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
     const fr = f - Math.floor(f);
     if (fr < 0.15) bins[(b - 1 + NB) % NB].push(i); else if (fr > 0.85) bins[(b + 1) % NB].push(i);
   });
-  const rects = [];
-  const seen = new Set();
+  const rects = [], extra = [], exKey = [];
+  const seen = new Set(), seenX = new Set();
   for (let b = 0; b < NB; b++) {
     const ids = bins[b]; if (ids.length < 2) continue;
     const th = (b + 0.5) / NB * Math.PI, ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux;
@@ -290,13 +290,16 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
         cands.push({ gap, lo, hi, j: B.i });
       }
       if (!cands.length) continue;
+      // 가장 가까운 짝만 벽으로(rects). 긴 선은 구간마다 짝이 다를 수 있어(한 선이 여러 벽의 한쪽 면) 같은 구간을 덮는 더 가까운 짝이 없는 먼 짝은 extra로 따로(3D·외피용)
       const g0 = Math.min(...cands.map(c => c.gap));
       for (const c of cands) {
-        if (c.gap > g0 + 30) continue;
-        const key = A.i + ':' + c.j;
-        if (seen.has(key)) continue; seen.add(key);
+        const base = c.gap <= g0 + 30;
+        if (!base && cands.some(o => o.gap < c.gap - 30 && Math.min(o.hi, c.hi) - Math.max(o.lo, c.lo) > 0.5 * (c.hi - c.lo))) continue;
+        const key = A.i + ':' + c.j, sn = base ? seen : seenX;
+        if (sn.has(key)) continue; sn.add(key);
         const P = (t, dd) => [ux*t + nx*dd, uy*t + ny*dd];
-        rects.push([...P(c.lo, A.d), ...P(c.hi, A.d), ...P(c.hi, A.d + c.gap), ...P(c.lo, A.d + c.gap)]);
+        if (!base) exKey.push(key);
+        (base ? rects : extra).push([...P(c.lo, A.d), ...P(c.hi, A.d), ...P(c.hi, A.d + c.gap), ...P(c.lo, A.d + c.gap)]);
       }
     }
   }
@@ -308,7 +311,7 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
     const ar = Math.abs(area(p));
     if (ar > 2e4 && ar < 4e6) cols.push(simplifyRing(p));
   }
-  return { rects, cols };
+  return { rects, cols, extra: extra.filter((_, i) => !seen.has(exKey[i])) };
 }
 
 function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i++) { const a = p[i], b = p[(i+1) % n]; s += a[0]*b[1] - b[0]*a[1]; } return s / 2; }
