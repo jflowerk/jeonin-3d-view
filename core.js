@@ -162,6 +162,7 @@ export function classifyLayer(name) {
   if (/CONC|벽콘|콘크리트|RC[-_ ]?W|S[-_]WALL|구조벽|기둥|COL(UMN)?\b/i.test(n)) return 'struct';
   if (/판넬|패널|PANEL|샌드위치|SANDWICH/i.test(n)) return 'panel';
   if (/WALL|벽|조적|MASN|DRY|석고|ALC|블록|BLOCK|칸막이|PARTITION/i.test(n)) return 'wall';
+  if (/커튼\s*박스|CURTAIN[-_ ]?BOX/i.test(n)) return 'etc';
   if (/WIN|창호|DOOR|문|커튼|CW\b/i.test(n)) return 'open';
   if (/GRID|중심선|CEN|AXIS|통심/i.test(n)) return 'grid';
   if (/엘레베|ELEV|EV\b|계단|STAIR/i.test(n)) return 'core';
@@ -737,10 +738,10 @@ export function buildRuby(floors, plans, slabT, origin, title, roofs = []) {
     s += `    i = root.entities.add_instance(defs[${JSON.stringify(k)}], Geom::Transformation.new(Geom::Point3d.new(0, 0, ${r(f.z)}.mm))); i.name = ${JSON.stringify(f.name)}\n`;
   }
   for (const rf of roofs) {
-    s += `    rg = root.entities.add_group; rg.name = ${JSON.stringify('지붕 ' + rf.name)}\n`;
+    s += `    rg = root.entities.add_group; rg.name = ${JSON.stringify((rf.kind || '지붕') + ' ' + rf.name)}\n`;
     s += `    [${rf.parts.map(P => '[' + P.map(q => `[${r(q[0])},${r(q[1])}]`).join(',') + ']').join(',\n     ')}].each { |p| box(rg.entities, p, ${r(rf.z)}, ${r(rf.t)}, ts) }\n`;
   }
-  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층${roofs.length ? ` · 지붕 ${roofs.length}곳` : ''}'\n  end\nend\nDwgMass.run\n`;
+  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층${roofs.length ? ` · 지붕·슬래브 ${roofs.length}곳` : ''}'\n  end\nend\nDwgMass.run\n`;
   return s;
 }
 
@@ -773,10 +774,12 @@ export function buildDae(floors, plans, slabT, origin, title, roofs = []) {
     const d = defs.get(f.planId + '_' + Math.round(f.h));
     nodes += `<node id="f${i}" name="${esc(f.name)}"><translate>0 0 ${Math.round(f.z)}</translate><instance_node url="#n${d.id}"/></node>\n`;
   });
-  if (roofs.length) {
-    const arr = []; for (const rf of roofs) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
-    geo += partG('roof', '지붕', arr, 'mSlab');
-    nodes += `<node id="roof" name="지붕"><instance_geometry url="#roof"><bind_material><technique_common><instance_material symbol="mSlab" target="#matSlab"/></technique_common></bind_material></instance_geometry></node>\n`;
+  // 지상층 천장은 '지붕', 지하층 천장(위에 다른 층이 없는 지하 바닥 부분)은 '슬래브'
+  for (const [id, nm] of [['roof', '지붕'], ['bslab', '슬래브']]) {
+    const arr = []; for (const rf of roofs) if ((rf.kind || '지붕') === nm) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
+    if (!arr.length) continue;
+    geo += partG(id, nm, arr, 'mSlab');
+    nodes += `<node id="${id}" name="${nm}"><instance_geometry url="#${id}"><bind_material><technique_common><instance_material symbol="mSlab" target="#matSlab"/></technique_common></bind_material></instance_geometry></node>\n`;
   }
   const eff = (id, rgb) => `<effect id="${id}-fx"><profile_COMMON><technique sid="c"><lambert><diffuse><color>${rgb} 1</color></diffuse></lambert></technique></profile_COMMON></effect>`;
   return `<?xml version="1.0" encoding="utf-8"?>

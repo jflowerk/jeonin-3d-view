@@ -36,6 +36,17 @@ label.file{display:block;border:1.5px dashed var(--cobi);border-radius:8px;paddi
 label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
 #sampleNote:empty{display:none}
+#dirBtn{width:100%;min-height:48px;font-size:15px;font-weight:600}
+#guide{border:1px solid var(--line);border-radius:12px;padding:18px 20px;max-width:660px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+#guide::backdrop{background:rgba(10,20,40,.35)}
+#guide h3{margin:0 0 6px;font-size:17px}
+#guide table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+#guide th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+#guide td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+#guide .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}
+#guide .t1{background:var(--cob);color:#fff}#guide .t2{background:var(--zone);color:var(--cobi);border:1px solid var(--cobi)}#guide .t3{background:var(--zone);color:var(--mut);border:1px solid var(--line)}
+#guide ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+#guide code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
 select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
 button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
 button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
@@ -117,7 +128,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">DWG 파일을 올려주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
       <p><b>스케치업 파일 받기 (.zip)</b> 스케치업에서 여는 3D 매스입니다. 압축을 풀면 두 파일이 있습니다.</p>
       <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
@@ -138,9 +149,14 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       </div>
       <div style="margin-top:6px"><label class="hint" for="mDate">도면 기준일</label><input type="text" id="mDate" placeholder="예: 2026.11 실시설계"></div>
     </details>
-    <label class="file small" id="drop" title="끌어 놓거나 눌러서 선택 · 여러 개를 함께 고르면 파일 이름으로 평면도·단면도·배치도·설계개요를 나눕니다. 외부참조는 바인드된 도면만 읽습니다."><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>+ 평면도 DWG</strong> (여러 개 가능)</span></label>
-    <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt" title="층고 레벨을 읽습니다">+ 단면도 (선택)</span></label>
-    <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt" title="면적 산출근거표: 구획 색과 층 구성을 읽습니다">+ 면적표 (선택)</span></label>
+    <button id="dirBtn" class="pri" type="button">도면 폴더 연결</button>
+    <input type="file" id="fDir" webkitdirectory multiple hidden>
+    <p class="hint" style="margin:6px 0 0">현장 도면이 든 폴더를 고르면 파일 이름으로 평면도·설계개요·배치도·단면도·면적표를 나눠 읽습니다.</p>
+    <div id="manual" hidden>
+      <label class="file small" id="drop" title="끌어 놓거나 눌러서 선택 · 여러 개를 함께 고르면 파일 이름으로 평면도·단면도·배치도·설계개요를 나눕니다. 외부참조는 바인드된 도면만 읽습니다."><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>+ 평면도 DWG</strong> (여러 개 가능)</span></label>
+      <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt" title="층고 레벨을 읽습니다">+ 단면도 (선택)</span></label>
+      <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt" title="면적 산출근거표: 구획 색과 층 구성을 읽습니다">+ 면적표 (선택)</span></label>
+    </div>
     <ol id="progList" hidden style="list-style:none;margin:8px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.9"></ol>
     <p class="hint" id="areaInfo" hidden style="margin-top:6px"></p>
     <div id="setBox" hidden style="margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px">
@@ -148,7 +164,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <div id="setTbl"></div>
       <div class="row" style="margin-top:6px;justify-content:flex-end"><button id="setRun" class="pri">이 구성으로 다시 읽기</button></div>
     </div>
-    <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="file small"><input type="file" id="fDir" webkitdirectory multiple>도면 폴더 열기</label><label class="file small"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label></div>
+    <label class="file small" style="margin-top:8px"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label>
     <p class="hint" id="sampleNote" style="margin-top:4px"></p>
   </section>
 
@@ -211,7 +227,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <div class="right">
   <div class="viewer" id="viewer">
     <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 바닥 외곽(면적표 구획 + 구조벽 외곽)대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
-    <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong></div></div>
+    <div class="empty" id="empty"><div><strong>[도면 폴더 연결]로 현장 도면 폴더를 고르면 여기에 3D 매스가 세워집니다</strong></div></div>
     <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
     <div class="vstat num" id="vstat" hidden></div>
@@ -290,7 +306,13 @@ function openFile(f, role) {
 // 여러 파일·폴더: 이름으로 역할을 나눠 읽는다(메이커의 폴더 불러오기와 같은 흐름)
 const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); Object.assign(S, { setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
 $('fPlan').onchange = e => openMany(e.target.files);
-$('fDir').onchange = e => openMany(e.target.files);
+$('fDir').onchange = e => { openMany(e.target.files); e.target.value = ''; };
+// 도면 폴더 연결: 먼저 폴더에 있어야 할 도면 종류를 보여 주고, 확인하면 폴더 선택 창
+const pickDir = () => $('fDir').click();
+$('dirBtn').onclick = () => { let skip = false; try { skip = localStorage.getItem('jeonin3d.skipGuide') === '1'; } catch (e) { }
+  if (skip || !$('guide').showModal) pickDir(); else { $('guideSkip').checked = false; $('guide').showModal(); } };
+$('guideNo').onclick = () => $('guide').close();
+$('guideOk').onclick = () => { try { if ($('guideSkip').checked) localStorage.setItem('jeonin3d.skipGuide', '1'); } catch (e) { } $('guide').close(); pickDir(); };
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
 $('fLevel').onchange = e => openFile(e.target.files[0], 'level');
 $('fArea').onchange = e => { const f = e.target.files[0]; if (!f) return; f.arrayBuffer().then(buf => { S.areaFile = { buf, name: f.name }; $('fAreaTxt').textContent = '면적표: ' + f.name; sendArea(); }); };
@@ -860,7 +882,7 @@ const getDl = async () => { if (dl) return dl; try { const cl = window.claude ||
 getDl();
 function makeFiles() {
   const fl = floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
-  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts }));
+  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts }));
   const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
   const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
   const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n`;
@@ -907,7 +929,7 @@ async function loadSample(dIn) {
     renderCards(); renderRows(); renderBld(); updateScene(true);
     $('fPlanTxt').innerHTML = '<strong>+ 평면도 DWG</strong> (여러 개 가능)'; $('drop').title = '올리면 샘플 대신 내 도면으로 바뀝니다';
     const fl = floors();
-    status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · 내 DWG를 올리면 바뀝니다`);
+    status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · [도면 폴더 연결]로 내 도면을 읽으면 바뀝니다`);
   } catch (e) { status('샘플을 불러오지 못했습니다'); }
 }
 // 단독 사이트: 샘플 없음(공개 저장소에 실제 프로젝트 자료를 넣지 않음)
@@ -1181,9 +1203,13 @@ function renderChk() {
   if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '') + (L.byArea ? ' · 동 이름이 없어 대지면적이 맞는 닫힌 선으로 찾음' : '')]); }
   else items.push([S.siteFile ? (S.multiLoading || S.siteBusy ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading || S.siteBusy ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음']);
   // 부지 레벨(평탄 여부·동별 바닥 레벨)
-  if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0);
+  if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, lp = S.sa && S.sa.lot && S.sa.lot.pts,
+      diag = lp && lp.length > 2 ? lp.reduce((m, a) => Math.max(m, ...lp.map(b => Math.hypot(a[0] - b[0], a[1] - b[1]))), 0) / 1000 : 0,
+      slope = diag > 10 ? d / diag * 100 : null,   // 대지에서 가장 먼 두 꼭짓점 거리에 대한 레벨 차(%): 1% 미만이면 배수 경사 수준
+      gentle = slope != null && slope < 1 && d < 1.0,
+      flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0) || gentle;
     const bl = S.bldgs.map(b => `${b.name} ${b.baseEL != null ? '바닥 ' + b.baseEL + (b.zOff ? ` (부지보다 ${b.zOff > 0 ? '+' : ''}${b.zOff}m)` : '') : '바닥 표기 없음(부지 레벨 가정)'}`).join(' · ');
-    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? '거의 평탄(출입구·경사로 등 국부 단차)' : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (v.nOut ? ` · 건물 외곽 안 레벨 ${v.nOut}개(층·옥상)는 뺌` : '') + (bl ? ' / ' + bl : '')]); }
+    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? (v.nMode >= v.n * 0.6 || d < 0.3 ? '거의 평탄(출입구·경사로 등 국부 단차)' : `거의 평탄(대지 최장 ${diag.toFixed(0)}m에 차 ${d.toFixed(2)}m, 기울기 ${slope.toFixed(1)}%로 완만)`) : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (v.nOut ? ` · 건물 외곽 안 레벨 ${v.nOut}개(층·옥상)는 뺌` : '') + (bl ? ' / ' + bl : '')]); }
   else if (S.sa) items.push(['warn', '부지 레벨', '배치도에서 레벨 표기(F.H.·FL·EL)를 찾지 못함 → 평탄 부지로 가정']);
   // 4 대지 안 구성
   if (S.sa) { const it = S.sa.items || [], an = it.filter(x => x.kind === 'annex'), rs = it.filter(x => x.kind === 'reserve'), pk = (S.sa.parking || []).reduce((t, p) => t + (p.n || 0), 0);
@@ -1487,5 +1513,29 @@ window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateSc
 window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT.JXfromDWG(x); };
 }
 </script>
+<dialog id="guide" aria-labelledby="guideT">
+  <h3 id="guideT">폴더에 이런 도면이 있는지 확인해 주세요</h3>
+  <p class="hint" style="margin:0">폴더 안의 DWG·DXF를 모두 읽고(하위 폴더 포함), 파일 이름으로 역할을 나눕니다. 빠진 도면이 있으면 그 항목은 추정값으로 채우고 체크리스트에 표시합니다.</p>
+  <table>
+    <thead><tr><th></th><th>도면</th><th>읽는 것</th><th>파일 이름</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t1">필수</span></td><td>평면도</td><td>층 구성·벽·외곽·창호</td><td><code>평면</code> (여러 동이면 동마다 한 파일)</td></tr>
+      <tr><td><span class="tag t2">권장</span></td><td>설계개요</td><td>대지·건축면적·층수·높이 기준값</td><td><code>설계개요</code> <code>건축개요</code></td></tr>
+      <tr><td><span class="tag t2">권장</span></td><td>배치도</td><td>대지 경계·건물 위치·부지 레벨·방위</td><td><code>배치도</code></td></tr>
+      <tr><td><span class="tag t2">권장</span></td><td>단면도</td><td>층고·건물 높이</td><td><code>단면</code></td></tr>
+      <tr><td><span class="tag t2">권장</span></td><td>면적산출근거표</td><td>층 묶음·층별 바닥 외곽</td><td><code>면적산출</code> <code>면적표</code></td></tr>
+      <tr><td><span class="tag t3">선택</span></td><td>입면도·마감도면</td><td>목록에만 표시(외피 재료는 아직 안 읽음)</td><td><code>입면</code> <code>마감표</code> <code>창호도</code></td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>PDF는 읽지 못합니다. DWG(또는 DXF)가 든 폴더를 골라 주세요.</li>
+    <li>외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
+    <li>역할이 틀리게 나뉘면 읽은 뒤 목록에서 바꿀 수 있습니다.</li>
+  </ul>
+  <div class="row" style="margin-top:14px;justify-content:space-between">
+    <label class="hint" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="guideSkip"> 다음부터 바로 폴더 선택</label>
+    <div class="row"><button type="button" id="guideNo">취소</button><button type="button" id="guideOk" class="pri">확인 · 폴더 선택</button></div>
+  </div>
+</dialog>
 </body>
 </html>
