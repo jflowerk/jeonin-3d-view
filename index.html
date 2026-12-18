@@ -35,6 +35,7 @@ section.step h2 b{display:inline-grid;place-items:center;width:22px;height:22px;
 label.file{display:block;border:1.5px dashed var(--cobi);border-radius:8px;padding:14px;text-align:center;cursor:pointer;background:var(--zone)}
 label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
+#sampleNote:empty{display:none}
 select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
 button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
 button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
@@ -137,7 +138,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       </div>
       <div style="margin-top:6px"><label class="hint" for="mDate">도면 기준일</label><input type="text" id="mDate" placeholder="예: 2026.11 실시설계"></div>
     </details>
-    <label class="file" id="drop"><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>평면도 DWG</strong><br><span class="hint" title="여러 개를 함께 고르면 파일 이름으로 평면도·단면도·배치도·설계개요를 나눕니다. 외부참조는 바인드된 도면만 읽습니다.">끌어 놓거나 눌러서 선택 · 여러 개 가능</span></span></label>
+    <label class="file small" id="drop" title="끌어 놓거나 눌러서 선택 · 여러 개를 함께 고르면 파일 이름으로 평면도·단면도·배치도·설계개요를 나눕니다. 외부참조는 바인드된 도면만 읽습니다."><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>+ 평면도 DWG</strong> (여러 개 가능)</span></label>
     <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt" title="층고 레벨을 읽습니다">+ 단면도 (선택)</span></label>
     <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt" title="면적 산출근거표: 구획 색과 층 구성을 읽습니다">+ 면적표 (선택)</span></label>
     <ol id="progList" hidden style="list-style:none;margin:8px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.9"></ol>
@@ -147,7 +148,8 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <div id="setTbl"></div>
       <div class="row" style="margin-top:6px;justify-content:flex-end"><button id="setRun" class="pri">이 구성으로 다시 읽기</button></div>
     </div>
-    <div class="row" style="margin-top:8px;justify-content:space-between"><span class="hint" id="sampleNote"></span><span class="row" style="gap:6px"><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fDir" webkitdirectory multiple>도면 폴더 열기</label><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label></span></div>
+    <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px"><label class="file small"><input type="file" id="fDir" webkitdirectory multiple>도면 폴더 열기</label><label class="file small"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label></div>
+    <p class="hint" id="sampleNote" style="margin-top:4px"></p>
   </section>
 
   <section class="step" id="s2" hidden>
@@ -208,7 +210,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 
 <div class="right">
   <div class="viewer" id="viewer">
-    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
+    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 바닥 외곽(면적표 구획 + 구조벽 외곽)대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
     <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong></div></div>
     <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
@@ -735,7 +737,7 @@ function updateScene(fit) {
   const gl = glZ(fl), bases = fl.map((f, i) => [f, i]).filter(([f]) => f.z / 1000 < gl - 0.01);
   if (showC && bases.length && !(S.multi && S.bldgs.length > 1)) {
     const [bf, bi] = bases[bases.length - 1], p = S.plans.get(bf.planId), o = origin(), t = slabT / 1000;
-    const shapes = p.slabs.map(sl => new THREE.Shape(sl.map(q => new THREE.Vector2((q[0] + p.shift.dx - o[0]) / 1000, (q[1] + p.shift.dy - o[1]) / 1000))));
+    const shapes = slabsOfB(S, bf.planId, bf.area).map(sl => new THREE.Shape(sl.map(q => new THREE.Vector2((q[0] + p.shift.dx - o[0]) / 1000, (q[1] + p.shift.dy - o[1]) / 1000))));
     const g = new THREE.ExtrudeGeometry(shapes, { depth: t, bevelEnabled: false });
     const m = new THREE.Group(); m.position.z = (bf.z + bf.h) / 1000 - t + (explode ? bi * 4 + 2 : 0);
     m.add(new THREE.Mesh(g, matC), new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), matWE), new THREE.Mesh(g, capC));
@@ -900,7 +902,7 @@ async function loadSample(dIn) {
     renderLayers(); setSample(true);
     $('cardInfo').textContent = `${S.clusters.length}개 · 샘플`;
     renderCards(); renderRows(); renderBld(); updateScene(true);
-    $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">올리면 샘플 대신 내 도면으로 바뀝니다</span>'; $('drop').classList.remove('small'); $('drop').title = '';
+    $('fPlanTxt').innerHTML = '<strong>+ 평면도 DWG</strong> (여러 개 가능)'; $('drop').title = '올리면 샘플 대신 내 도면으로 바뀝니다';
     const fl = floors();
     status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · 내 DWG를 올리면 바뀝니다`);
   } catch (e) { status('샘플을 불러오지 못했습니다'); }
@@ -939,7 +941,7 @@ window.__loadState = async (st, label) => {
   S.saved = label || st.name || '';
   $('sampleNote').textContent = `저장한 작업: ${S.saved}`;
   $('segInfo').textContent = '저장한 작업의 계산 결과(원본 도면은 저장하지 않음)';
-  $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">원본을 올리면 새로 읽습니다</span>'; $('drop').classList.remove('small'); $('drop').title = '';
+  $('fPlanTxt').innerHTML = '<strong>+ 평면도 DWG</strong> (여러 개 가능)'; $('drop').title = '원본을 올리면 새로 읽습니다';
   $('blk').innerHTML = '<option>저장된 결과</option>'; $('cardInfo').textContent = `${S.clusters.length}개 · 저장본`;
   if (S.area) $('fAreaTxt').textContent = '면적표: ' + S.area.name + ' (저장본)';
   if (S.multi) { renderBld(); lockWorkerUi(); }
