@@ -1,0 +1,183 @@
+// DWG 읽기·분석 워커 (화면 멈춤 방지)
+import { LibreDwg, Dwg_File_Type } from './lib/dist/libredwg-web.js';
+import * as C from './core.js';
+
+let lib = null, ix = null, flat = null, stats = null, clusters = [];
+const post = (type, data = {}, transfer = []) => self.postMessage({ type, ...data }, transfer);
+const say = msg => post('progress', { msg });
+
+let libP = null;
+async function getLib() {
+  // 여러 파일이 동시에 와도 리더는 한 번만 만든다
+  if (!libP) { say('DWG 리더 불러오는 중'); libP = LibreDwg.create(new URL('./lib/wasm', import.meta.url).href).then(l => (lib = l)); }
+  return libP;
+}
+
+function parse(buf, name) {
+  const isDxf = /\.dxf$/i.test(name);
+  const dwg = lib.dwg_read_data(new Uint8Array(buf), isDxf ? Dwg_File_Type.DXF : Dwg_File_Type.DWG);
+  if (!dwg) throw new Error('도면을 열지 못했습니다');
+  const db = lib.convert(dwg);
+  lib.dwg_free(dwg);
+  return C.indexDb(db);
+}
+
+function classIds(cls) {
+  const o = {};
+  for (const s of stats) if (cls[s.name] && cls[s.name] !== 'etc') (o[cls[s.name]] ||= []).push(...s.ids);
+  return o;
+}
+
+function sendClusters(cls) {
+  const ids = classIds(cls);
+  const base = (ids.struct || []).concat(ids.wall || []);
+  clusters = C.detectClusters(flat, base.length ? base : flat.layerNames.map((_, i) => i));
+  const out = [], tr = [];
+  for (const c of clusters) {
+    const t = C.clipSegments(flat, c, ids, 80000);
+    out.push({ id: c.id, box: { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1 }, seg: t.seg, cls: t.cls });
+    tr.push(t.seg.buffer, t.cls.buffer);
+  }
+  post('clusters', { clusters: out }, tr);
+}
+
+self.onmessage = async ev => {
+  const m = ev.data;
+  try {
+    if (m.type === 'open') {
+      await getLib();
+      say(`${m.name} 읽는 중 (${(m.buf.byteLength / 1e6).toFixed(1)}MB)`);
+      const t0 = performance.now();
+      const x = parse(m.buf, m.name);
+      const levels = C.extractLevels(x);
+      if (m.role === 'level') { post('levels', { levels, name: m.name }); return; }
+      ix = x;
+      const cands = C.blockCandidates(ix);
+      post('opened', { cands: cands.slice(0, 60), def: C.defaultBlock(cands), levels, ms: Math.round(performance.now() - t0) });
+    } else if (m.type === 'area') {
+      await getLib();
+      say(`면적표 ${m.name} 읽는 중`);
+      const ax = parse(m.buf, m.name);
+      const A = C.extractAreaPlan(ax);
+      if (!A.groups.length) { post('area', { name: m.name, groups: [], msg: A.nTitles ? '층 제목은 찾았지만 컬러링 해치가 없습니다' : '"○층 면적 산출근거표" 제목을 찾지 못했습니다' }); return; }
+      const out = [];
+      let k = 0;
+      for (const g of A.groups) {
+        say(`면적표 층 맞추는 중 ${++k}/${A.groups.length}`);
+        const res = C.alignArea(g, m.plans);
+        if (!res.length) continue;
+        // 겹침 점수(벽 꼭짓점 투표)가 10% 안으로 비슷하면 바닥 윤곽이 더 잘 겹치는 쪽
+        const top = res.slice().sort((a, b) => b.votes - a.votes)[0];
+        const best = res.filter(r => r.votes >= top.votes * 0.9).sort((a, b) => b.fit - a.fit)[0];
+        const pl = m.plans.find(p => p.id === best.plan), b = pl.box, pad = 6000;
+        const pieces = g.pieces.filter(p => p.cx + best.dx > b.x0 - pad && p.cx + best.dx < b.x1 + pad && p.cy + best.dy > b.y0 - pad && p.cy + best.dy < b.y1 + pad)
+          .map(p => ({ code: p.code, L: p.L, a: +p.a.toFixed(2), loops: p.loops.map(l => l.map(q => [Math.round(q[0] + best.dx), Math.round(q[1] + best.dy)])), names: p.names.map(n => ({ t: n.t, x: Math.round(n.x + best.dx), y: Math.round(n.y + best.dy) })) }));
+        let outline = []; try { outline = C.areaOutline(pieces, pl.walls); } catch (e) { outline = []; }
+        out.push({ title: g.title, lo: g.lo, hi: g.hi, plan: best.plan, votes: best.votes, fit: +best.fit.toFixed(2), pieces, outline });
+      }
+      post('area', { name: m.name, groups: out });
+    } else if (m.type === 'overview') {
+      await getLib(); say(`설계개요 ${m.name} 읽는 중`);
+      const ox = parse(m.buf, m.name); let ov = null;
+      try { ov = C.parseOverview(C.flattenBlock(ox, '*Model_Space')); } catch (e) { ov = null; }
+      post('overview', { name: m.name, ov });
+    } else if (m.type === 'site') {
+      // 배치도: 동 이름 근처 선에 각 동 1층 외곽을 맞춤(평면 작업 상태는 건드리지 않음)
+      await getLib();
+      say(`배치도 ${m.name} 읽는 중`);
+      const sx = parse(m.buf, m.name);
+      const cands = C.blockCandidates(sx);
+      say('배치도 선 정리 중');
+      const sf = C.flattenBlock(sx, '*Model_Space');
+      say('동 위치 맞추는 중');
+      const res = C.placeOnSite(sf, m.bldgs);
+      const labs = res.filter(r => r.label).map(r => r.label);
+      // 대지·시설: 동 이름이 레이어 이름에 들어간 외부참조(동별 평면)는 빼고 봄
+      say('대지 경계·시설 찾는 중');
+      const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), skip = m.bldgs.length ? new RegExp(m.bldgs.map(b => esc(b.name)).join('|') + '|평면도') : null;
+      // 위치를 맞춘 동 외곽(배치도 좌표) — 연결통로 추정용
+      const placed = res.map((r, i) => { if (!r.label) return null; const c = Math.cos(r.rot), s2 = Math.sin(r.rot); return { name: m.bldgs[i].name, polys: m.bldgs[i].polys.map(P => P.map(q => [c * q[0] - s2 * q[1] + r.tx, s2 * q[0] + c * q[1] + r.ty])) }; }).filter(Boolean);
+      let sa = null; try { sa = C.siteAnalyze(sf, m.ov || null, labs, skip, { placed }); } catch (e) { sa = { err: String(e.message || e) }; }
+      const R = P => P ? P.map(q => [Math.round(q[0]), Math.round(q[1])]) : null;
+      if (sa && !sa.err) { if (sa.lot) sa.lot.pts = R(sa.lot.pts); sa.items.forEach(it => it.pts = R(it.pts)); sa.bldgFp.forEach(b => b.pts = R(b.pts)); (sa.bridges || []).forEach(b => b.pts = R(b.pts)); }
+      post('site', { name: m.name, res, sa, north: C.northOf(sx), n: cands.length });
+    } else if (m.type === 'block') {
+      say('블록을 풀어 선으로 만드는 중');
+      flat = C.flattenBlock(ix, m.name);
+      stats = C.layerStats(flat);
+      const layers = stats.map(s => ({ name: s.name, count: s.count, cls: s.cls }));
+      post('layers', { layers, segs: flat.segL.length });
+      say('층별 평면 찾는 중');
+      sendClusters(Object.fromEntries(layers.map(l => [l.name, l.cls])));
+    } else if (m.type === 'reclusters') {
+      say('층별 평면 다시 찾는 중');
+      sendClusters(m.cls);
+    } else if (m.type === 'build') {
+      const ids = classIds(m.cls);
+      // 외곽선·평면 맞춤·실 구획은 구조벽만으로(도면마다 흔들리지 않게). 기타 벽·판넬은 3D와 외피 판단에만 따로 쓴다
+      const wallIds = ids.struct || [];
+      const xIds = m.opt.dry ? (ids.wall || []).concat(ids.panel || []) : (ids.panel || []);
+      const openUse = new Uint8Array(flat.layerNames.length); for (const i of (ids.open || [])) openUse[i] = 1;
+      const info = [];
+      let k = 0;
+      for (const c of clusters) {
+        if (!m.use.includes(c.id)) continue;
+        say(`벽·슬래브 인식 중 ${++k}/${m.use.length}`);
+        const walls = C.detectWalls(flat, c, wallIds, { tmin: m.opt.tmin, tmax: m.opt.tmax });
+        const wallsX = xIds.length ? C.detectWalls(flat, { x0: c.x0 - 3000, y0: c.y0 - 3000, x1: c.x1 + 3000, y1: c.y1 + 3000 }, xIds, { tmin: Math.min(m.opt.tmin, 40), tmax: m.opt.tmax }) : { rects: [], cols: [] };
+        // 창호(CW·창·문) 선이 지나는 자리: 500mm 칸마다 한 점(외피가 유리인지 판단하는 근거)
+        const openPts = []; { const seen = new Set(), Sg = flat.seg;
+          for (let i = 0; i < flat.segL.length; i++) { if (!openUse[flat.segL[i]]) continue; const ax = Sg[4 * i], ay = Sg[4 * i + 1], bx = Sg[4 * i + 2], by = Sg[4 * i + 3];
+            if (ax < c.x0 - 3000 || ax > c.x1 + 3000 || ay < c.y0 - 3000 || ay > c.y1 + 3000) continue; const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 500));
+            for (let t = 0; t <= n; t++) { const x = ax + (bx - ax) * t / n, y = ay + (by - ay) * t / n, k = Math.floor(x / 500) + ',' + Math.floor(y / 500); if (!seen.has(k)) { seen.add(k); openPts.push(Math.round(x), Math.round(y)); } } } }
+        const fp = C.footprintBest(flat, c, walls, ids, { close: m.opt.close || 0 });
+        let rooms = [], gridN = null;
+        try { rooms = C.detectRooms(flat, c, fp.polys, { barrier: (ids.struct || []).concat(ids.wall || [], ids.open || []), core: ids.core || [], walls }); } catch (e) { rooms = []; }
+        try { gridN = C.gridNamed(flat, c, ids.grid || []); } catch (e) { gridN = null; }
+        // 평면 둘레의 층 주기(옥탑층, 1층 지붕, 지하2층 등)
+        const pad = 20000, TW = /옥탑|지붕|ROOF|PH|펜트|기준층|평면도|^\s*(지하\s*)?\d+\s*(~\s*\d+\s*)?층/;
+        const titles = [...new Set(flat.texts.filter(x => x.x > c.x0 - pad && x.x < c.x1 + pad && x.y > c.y0 - pad && x.y < c.y1 + pad && x.t.length <= 20 && TW.test(x.t)).map(x => x.t))].slice(0, 8);
+        info.push({ id: c.id, titles, box: { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1 }, walls, wallsX, openPts, slabs: fp.polys, R: fp.R, rooms, gridN,
+          core: C.anchorPoints(flat, c, ids.core || []), grid: C.gridLines(flat, c, ids.grid || []) });
+      }
+      // 층 제목 묶기: 제목 없는 조각 평면은 같은 장 아래의 'N층 평면도' 제목에 붙임(한 층이 여러 조각)
+      const FT = /^(지하)?(\d+)층평면/;
+      const ft = flat.texts.filter(t => FT.test(String(t.t).replace(/\s/g, '')));
+      for (const p of info) {
+        const own = p.titles.find(t => /(지하\s*)?\d+\s*층|지붕|ROOF|옥탑/i.test(t));
+        const cx = (p.box.x0 + p.box.x1) / 2;
+        const cand = ft.filter(t => t.y < p.box.y0 + 2000 && p.box.y0 - t.y < 60000 && Math.abs(t.x - cx) < 150000).sort((a, b) => Math.hypot(a.x - cx, a.y - p.box.y0) - Math.hypot(b.x - cx, b.y - p.box.y0));
+        if (!own && cand[0]) { p.titles.unshift(String(cand[0].t).trim()); p.sheetTitle = [cand[0].x, cand[0].y]; }
+        else if (own && cand[0]) p.sheetTitle = [cand[0].x, cand[0].y];
+      }
+      // 상부 오픈(통층) 표기: 같은 제목 묶음 범위 안에 긴 X자 대각선이 2개 이상
+      // 같은 층 이름(지하N·N층)의 조각끼리 묶음(제목 글자 위치는 표제란 등으로 갈릴 수 있어 쓰지 않음)
+      const fk = p => { const t = p.titles.join(' ').replace(/\s/g, ''); if (/지붕|ROOF|옥탑/i.test(t) && !/\d+층/.test(t)) return null; const m = t.match(/(지하)?(\d+)층/); return m ? (m[1] ? 'B' : '') + m[2] : null; };
+      const groups = new Map(); for (const p of info) { const k = fk(p); if (k) (groups.get(k) || groups.set(k, []).get(k)).push(p); }
+      for (const g of groups.values()) {
+        if (g.length < 2) continue;
+        const x0 = Math.min(...g.map(p => p.box.x0)), x1 = Math.max(...g.map(p => p.box.x1)), y0 = Math.min(...g.map(p => p.box.y0)), y1 = Math.max(...g.map(p => p.box.y1));
+        const S = flat.seg, minL = Math.min(x1 - x0, y1 - y0) * 0.25; let n = 0;
+        for (let i = 0; i < flat.segL.length && n < 4; i++) {
+          const ax = S[i * 4], ay = S[i * 4 + 1], bx = S[i * 4 + 2], by = S[i * 4 + 3];
+          if (Math.min(ax, bx) < x0 || Math.max(ax, bx) > x1 || Math.min(ay, by) < y0 || Math.max(ay, by) > y1) continue;
+          const L = Math.hypot(bx - ax, by - ay); if (L < minL) continue;
+          const a = Math.abs(Math.atan2(by - ay, bx - ax) * 180 / Math.PI) % 90; if (a > 20 && a < 70) n++;
+        }
+        if (n >= 2) g.forEach(p => { p.void = true; });
+      }
+      let ref = m.ref && info.find(p => p.id === m.ref) ? m.ref : null;
+      if (!ref && info.length) {
+        // 똑같은 평면이 두 번 이상 나오면 기준층일 가능성이 큼: 그중 벽이 가장 많은 것
+        const ar = p => p.slabs.reduce((s, q) => s + Math.abs(q.reduce((t, a, i) => { const b = q[(i + 1) % q.length]; return t + a[0] * b[1] - b[0] * a[1]; }, 0) / 2), 0);
+        const twin = info.filter(p => info.some(o => o !== p && Math.abs(ar(o) - ar(p)) < ar(p) * 0.03 && Math.abs(o.walls.rects.length - p.walls.rects.length) <= Math.max(2, p.walls.rects.length * 0.05)));
+        const pool = twin.length ? twin : info;
+        ref = pool.slice().sort((a, b) => b.walls.rects.length - a.walls.rects.length)[0].id;
+      }
+      const al = C.alignPlans(info, ref);
+      post('built', { ref, plans: info.map(p => ({ id: p.id, titles: p.titles, void: !!p.void, sheetTitle: p.sheetTitle || null, box: p.box, walls: p.walls, wallsX: p.wallsX, openPts: p.openPts, slabs: p.slabs, R: p.R, shift: al[p.id], grid: p.grid, rooms: p.rooms, gridN: p.gridN })) });
+    }
+  } catch (e) {
+    post('error', { msg: String(e && e.message || e) });
+  }
+};

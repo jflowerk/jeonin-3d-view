@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>도면 → 3D 매스 · jeonin-3d-view</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 현장 기술자용 작업 도구, 차분하고 정확하게
+   IDEA: 엔지니어링 데이터시트 — 좁은 코발트 제목띠, 정밀한 패널 격자
+   PICTURE: 3D 매스 뷰어가 첫 화면의 중심, 층별 평면 카드가 그 아래
+   COLOUR and TYPE: 코발트 #1240e0, 흰 바탕, 옅은 #eef2ff 구역 / Space Grotesk 숫자 + Noto Sans KR
+   LAYOUT: 왼쪽 단계 패널 380px, 오른쪽 뷰어·카드, 900px 아래에서는 세로로 쌓음 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b1020,#e7ebfb);--mut:light-dark(#5b6382,#98a1c4);--zone:light-dark(#eef2ff,#121a33);--line:light-dark(#d6dcf0,#27304f);--cob:#1240e0;--cobi:light-dark(#1240e0,#7d9bff);--wall:#d2462f;--ok:light-dark(#137a4a,#5fd39a);--warn:light-dark(#9a5b00,#f0b45a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2{font-family:"Space Grotesk","Noto Sans KR",sans-serif}
+header{background:var(--cob);color:#fff;padding:12px max(3vw,16px);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
+header .sub{opacity:.8;font-size:13px}
+#status{margin-left:auto;font-size:13px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:6px;max-width:100%}
+main{display:grid;grid-template-columns:380px minmax(0,1fr);min-height:calc(100vh - 52px)}
+aside{border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:14px;background:var(--bg)}
+section.step{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
+section.step h2{font-size:15px;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+section.step h2 b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--cob);color:#fff;font-size:12px}
+.hint{color:var(--mut);font-size:13px;margin:4px 0}
+label.file{display:block;border:1.5px dashed var(--cobi);border-radius:8px;padding:14px;text-align:center;cursor:pointer;background:var(--zone)}
+label.file input{display:none}
+label.file.small{padding:8px;font-size:13px}
+select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
+button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
+button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,label.file:focus-within{outline:2px solid var(--cobi);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid2 label,.grid3 label{font-size:12px;color:var(--mut)}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+#layers{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+#layers table{width:100%;border-collapse:collapse;font-size:13px}
+#layers td{padding:3px 6px;border-bottom:1px solid var(--line)}
+#layers td.n{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+#layers select{min-height:28px;padding:2px 4px;font-size:13px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+#rows{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+#rows col.c1{width:30%}#rows col.c2{width:27%}#rows col.c3{width:16%}#rows col.c4{width:19%}#rows col.c5{width:8%}
+#rows th{font-weight:500;color:var(--mut);text-align:left;padding:2px 4px;font-size:12px}
+#rows td{padding:3px 2px}
+#rows input,#rows select{min-height:32px;padding:3px 5px;font-size:14px}
+#rows .x{border:0;color:var(--mut);min-height:32px;padding:0 6px}
+#rows tr.sel td{background:var(--zone)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;max-height:110px;overflow:auto}
+.chip{font:12px "Space Grotesk",sans-serif;padding:3px 7px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:0;cursor:pointer}
+.chip.on{background:var(--cob);border-color:var(--cob);color:#fff}
+.right{display:flex;flex-direction:column;min-width:0}
+.viewer{position:relative;height:min(66vh,680px);min-height:380px;background:radial-gradient(120% 90% at 50% 20%,light-dark(#ffffff,#16203c) 0%,var(--zone) 70%);border-bottom:1px solid var(--line)}
+.viewer canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vbar{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;z-index:2}
+.vbar button{min-height:32px;padding:4px 10px;font-size:13px;background:var(--bg)}
+.vgrp{display:inline-flex;gap:0;margin-right:6px}.vgrp button{border-radius:0;margin-left:-1px}.vgrp button:first-child{border-radius:7px 0 0 7px;margin-left:0}.vgrp button:last-child{border-radius:0 7px 7px 0}
+.vbar button.on{background:var(--cob);color:#fff;border-color:var(--cob)}
+.secbar{position:absolute;left:12px;bottom:10px;right:190px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;z-index:2;background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.secbar .lbl{font-size:12px;color:var(--mut);font-weight:700}
+.secbar button{min-height:32px;padding:3px 10px;font-size:13px}
+.secbar button.on{background:var(--cob);color:#fff;border-color:var(--cob)}
+.secctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1}
+.secctl input[type=range]{flex:1;min-width:140px;accent-color:#1240e0;height:32px}
+.secctl b{font-size:13px;min-width:92px;white-space:nowrap}
+.secctl select{width:auto;min-height:32px;font-size:13px;padding:2px 6px}
+@media(max-width:700px){.secbar{right:12px;bottom:44px}}
+.vstat{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--mut);background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--line)}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);padding:24px}
+.empty strong{display:block;color:var(--ink);font-size:20px;font-family:"Space Grotesk","Noto Sans KR";margin-bottom:6px}
+.cardsHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:14px max(2vw,14px) 4px}
+.cardsHead h2{font-size:16px;margin:0}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;padding:10px max(2vw,14px) 24px}
+.card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.card.off{opacity:.45}
+.card.ref{border-color:var(--cobi);box-shadow:0 0 0 1px var(--cobi)}
+.card canvas{width:100%;height:150px;display:block;background:var(--zone)}
+.card .meta{padding:8px 10px;font-size:12.5px;display:grid;gap:4px}
+.card .meta .t{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.card .meta .t b{font-family:"Space Grotesk";font-size:16px}
+.card .meta .s{color:var(--mut);font-variant-numeric:tabular-nums}
+.card .meta .row button{min-height:30px;padding:3px 8px;font-size:12px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}
+details{font-size:13px}details summary{cursor:pointer;color:var(--cobi)}
+pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;border-radius:6px}
+.prog{height:3px;background:transparent;position:relative;overflow:hidden}
+.prog.on::after{content:"";position:absolute;inset:0;width:30%;background:#fff;animation:pg 1.1s linear infinite}
+@keyframes pg{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
+@media (prefers-reduced-motion:reduce){.prog.on::after{animation:none;width:100%;opacity:.5}}
+/* 넓은 화면: 파란 상태바와 오른쪽 3D는 고정, 왼쪽 설정 칸과 오른쪽 아래 목록만 각자 스크롤 */
+@media(min-width:901px){
+  body{height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  header{flex:none;position:relative;z-index:5}
+  main{flex:1 1 auto;min-height:0}
+  aside{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+  .right{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+  .right>.viewer{position:sticky;top:0;z-index:3;flex:none}
+}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line);order:2}.right{order:1}.viewer{height:52vh}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
+</head>
+<body>
+<header><h1>도면 → 3D 매스</h1><span class="sub">DWG 평면도를 층별로 세워 3D로 확인하고 스케치업으로 보냅니다 · 도면은 브라우저 안에서만 읽고 어디에도 올리지 않습니다</span><span id="status">DWG 파일을 올려주세요</span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
+<div class="prog" id="prog"></div>
+<main>
+<aside>
+  <section class="step">
+    <h2><b>1</b>도면 열기</h2>
+    <label class="hint" for="projName">프로젝트 이름 (내보내는 파일 이름에 쓰임)</label>
+    <input type="text" id="projName" placeholder="예: ○○공장 신축공사" style="margin-bottom:6px">
+    <details id="metaBox" style="margin-bottom:8px"><summary class="hint" style="cursor:pointer">표제란 정보 (발주처·설계사·도면 기준일, 선택)</summary>
+      <div class="grid2" style="margin-top:6px">
+        <div><label class="hint" for="mClient">발주처</label><input type="text" id="mClient" placeholder="예: ○○개발"></div>
+        <div><label class="hint" for="mDesigner">설계사</label><input type="text" id="mDesigner" placeholder="예: ○○건축사사무소"></div>
+      </div>
+      <div style="margin-top:6px"><label class="hint" for="mDate">도면 기준일</label><input type="text" id="mDate" placeholder="예: 2026.11 실시설계"></div>
+    </details>
+    <label class="file" id="drop"><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>평면도가 들어 있는 DWG</strong><br><span class="hint">끌어 놓거나 눌러서 선택 · 여러 개를 함께 고르면 이름으로 평면도·단면도·배치도·설계개요를 나눔 · 외부참조는 바인드된 파일</span></span></label>
+    <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt">단면도 DWG 추가 (층고 레벨 읽기, 선택)</span></label>
+    <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt">면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)</span></label>
+    <ol id="progList" hidden style="list-style:none;margin:8px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.9"></ol>
+    <p class="hint" id="areaInfo" hidden style="margin-top:6px"></p>
+    <div id="setBox" hidden style="margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px">
+      <div class="hint" style="margin-bottom:4px">폴더에서 받은 DWG · 파일 이름을 보고 자동으로 골랐습니다(굵은 글씨). 틀렸을 때만 바꾸고 [이 구성으로 다시 읽기]를 누르세요.</div>
+      <table id="setTbl" style="width:100%;font-size:12px;border-collapse:collapse"></table>
+      <div class="row" style="margin-top:6px;justify-content:flex-end"><button id="setRun" class="pri">이 구성으로 다시 읽기</button></div>
+    </div>
+    <div class="row" style="margin-top:8px;justify-content:space-between"><span class="hint" id="sampleNote"></span><span class="row" style="gap:6px"><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fDir" webkitdirectory multiple>도면 폴더 열기</label><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label></span></div>
+  </section>
+
+  <section class="step" id="s2" hidden>
+    <h2><b>2</b>블록과 레이어</h2>
+    <label class="hint" for="blk">평면도가 들어 있는 블록</label>
+    <select id="blk"></select>
+    <p class="hint" id="segInfo"></p>
+    <div class="legend"><span><i style="background:#d2462f"></i>구조벽</span><span><i style="background:#e8962e"></i>기타 벽</span><span><i style="background:#2d6cdf"></i>창호</span><span><i style="background:#1f9d6a"></i>코어(정렬용)</span><span><i style="background:#9aa3bf"></i>그리드</span></div>
+    <div id="layers" style="margin-top:6px"></div>
+    <div class="grid3" style="margin-top:8px">
+      <div><label for="tmin">벽 최소 두께</label><input type="number" id="tmin" value="90" step="10"></div>
+      <div><label for="tmax">벽 최대 두께</label><input type="number" id="tmax" value="700" step="50"></div>
+      <div><label for="close">외곽 닫힘(mm)</label><input type="number" id="close" value="0" step="500" title="0이면 자동"></div>
+    </div>
+    <div class="row" style="margin-top:8px;justify-content:space-between"><label class="hint"><input type="checkbox" id="dry" checked> 내벽(건식·조적)도 3D에 세우기</label><button id="rerun" class="pri">다시 계산</button></div>
+    <p class="hint" style="margin-top:4px">외곽선·배치도 맞춤은 구조벽으로만 계산합니다. 판넬벽은 항상 세우고, 외피는 벽·판넬이면 막힌 벽, 창호 선이 있으면 유리로 봅니다.</p>
+  </section>
+
+  <section class="step" id="sChk" hidden>
+    <h2><b>✓</b>도면 체크리스트 <span class="hint" style="font-weight:400">큰 것부터 · 설계개요 숫자와 대조</span></h2>
+    <ol id="chkList" style="list-style:none;margin:0;padding:0;font-size:13px;line-height:1.55"></ol>
+    <div id="locBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)" hidden>
+      <label class="hint" for="locAddr" style="display:block;margin-bottom:4px">대지위치 (설계개요에서 읽음 · 고칠 수 있음, 여러 필지는 쉼표로)</label>
+      <div class="row" style="gap:6px"><input id="locAddr" style="flex:1 1 auto;min-width:0" maxlength="200" placeholder="예: ○○시 ○○동 123-4, 123-5"><button id="locGo" type="button">주변 불러오기</button></div>
+      <p class="hint" id="locMsg" style="margin-top:6px"></p>
+    </div>
+  </section>
+
+  <section class="step" id="sB" hidden>
+    <h2><b>·</b>동 <span class="hint" style="font-weight:400">배치도 위치에 함께 세움 · 누르면 그 동의 층 구성을 고칩니다</span></h2>
+    <div id="bldTabs" class="row" style="flex-wrap:wrap;gap:6px"></div>
+    <p class="hint" id="bldInfo" style="margin-top:6px"></p>
+    <div class="row" style="margin-top:6px;gap:8px;align-items:center"><label class="hint" for="comH" style="white-space:nowrap">공통 층고(m)</label><input type="number" id="comH" step="0.1" min="2" value="4.5" style="width:90px"><span class="hint" id="comHint">단면도가 없을 때 쓰는 기본 층고(이 대지 기준 가정) · 동별 바닥 레벨은 배치도 표기로 따로 반영 · 동마다 다르면 층 구성 표에서 고침</span></div>
+    <div class="row" style="margin-top:6px;justify-content:space-between"><span class="hint" id="bldLock"></span><button id="bldReload" hidden>이 동 다시 읽기</button></div>
+  </section>
+
+  <section class="step" id="s3" hidden>
+    <h2><b>3</b>층 구성 <span class="hint" style="font-weight:400">아래층부터</span></h2>
+    <table id="rows"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup><thead><tr><th>층 이름</th><th>평면</th><th>반복</th><th>층고(m)</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row" style="margin-top:6px"><button id="addRow">+ 층 추가</button><span class="hint" id="totalH"></span></div>
+    <div class="grid2" style="margin-top:8px">
+      <div><label for="baseEL">시작 바닥 EL(m)</label><input type="number" id="baseEL" value="0" step="0.1"></div>
+      <div><label for="slabT">슬래브 두께(mm)</label><input type="number" id="slabT" value="200" step="10"></div>
+    </div>
+    <div id="lvBox" hidden style="margin-top:10px">
+      <div class="hint">도면에서 찾은 레벨(EL, m) · 눌러서 고른 뒤 층으로 만들기 <span id="lvTyp"></span></div>
+      <div class="chips" id="chips"></div>
+      <div class="row" style="margin-top:6px"><select id="lvPlan" style="width:auto;flex:1"></select><button id="lvMake">고른 레벨로 층 만들기</button></div>
+    </div>
+  </section>
+
+  <section class="step" id="s4" hidden>
+    <h2><b>4</b>스케치업으로 내보내기</h2>
+    <div class="row"><button id="dlZip" class="pri">zip 받기 (.rb + .dae)</button><button id="cpRb">Ruby 복사</button><button id="dlState" title="층 구성·체크리스트에서 고친 값까지 저장. 원본 도면은 들어가지 않음">작업 저장 (.json)</button></div>
+    <div id="propBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button id="toProp" class="pri">제안 장표·조감으로 보내기</button><p class="hint">층 외곽·벽(중심선+두께)·층 레벨·그리드를 [도면 장표]와 [3D 조감] 탭으로 넘깁니다.</p></div>
+    <p class="hint" id="expMsg"></p>
+    <details><summary>스케치업에서 여는 방법</summary>
+      <p><b>방법 A · Ruby(권장)</b> zip을 풀고 스케치업 [창] → [Ruby 콘솔]에서 아래처럼 입력합니다. 층마다 컴포넌트로 들어가고 '매스_벽', '매스_슬래브' 태그가 붙습니다.</p>
+      <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
+      <p><b>방법 B · DAE</b> [파일] → [가져오기]에서 .dae를 고릅니다. 단위는 mm로 들어갑니다.</p>
+    </details>
+  </section>
+  <p class="hint">도면은 이 브라우저 안에서만 처리되고 어디에도 올라가지 않습니다.</p>
+</aside>
+
+<div class="right">
+  <div class="viewer" id="viewer">
+    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
+    <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong>평면 블록 → 층별 평면 자동 분리 → 벽 인식 → 층 쌓기 순서로 진행됩니다</div></div>
+    <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h">수평</button><button data-sec="x">세로 ↔</button><button data-sec="y">세로 ↕</button>
+      <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
+    <div class="vstat num" id="vstat" hidden></div>
+  </div>
+  <div class="cardsHead"><h2>층별 평면 <span class="hint" id="cardInfo" style="font-weight:400"></span></h2><div class="row"><label class="hint" for="refSel">정렬 기준</label><select id="refSel" style="width:auto"></select></div></div>
+  <div id="cards"></div>
+</div>
+</main>
+
+<script type="module">
+{
+// 보기 전용 저장본: 계산 결과(window.__DWG_VIEW)와 계산 코드(window.__DWG_CORE)가 파일 안에 들어 있음
+const VIEWD = window.__DWG_VIEW || null;
+const C = window.__DWG_CORE || await import('./core.js');
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CLS = [['struct', '구조벽'], ['wall', '기타 벽'], ['panel', '판넬벽'], ['open', '창호'], ['core', '코어'], ['grid', '그리드'], ['etc', '제외']];
+const COL = ['#d2462f', '#e8962e', '#2d6cdf', '#1f9d6a'];
+const S = { ov: null, ovFile: null, sa: null, north: null, bldgs: [], bi: -1, wbi: -1, multi: false, multiLoading: false, reloadOne: false, siteFile: null, siteBd: null, SO: null, sample: false, name: '', layers: [], cls: {}, clusters: [], use: new Set(), plans: new Map(), ref: null, levels: [], lvSel: new Set(), rows: [], typH: 3.0, busy: false };
+
+let worker = VIEWD ? { postMessage() {}, onmessage: null, onerror: null } : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const status = (t, busy) => { $('status').textContent = t; $('prog').classList.toggle('on', !!busy); };
+worker.onerror = e => { S.reading = false; status('도면 읽기 오류: ' + (e.message || '메모리 부족이거나 지원되지 않는 파일일 수 있습니다')); if (S.prog) for (const [k] of PROG) if (S.prog[k] === 'run') progSet(k, 'fail', '읽기 실패'); };
+worker.onmessage = ev => {
+  const m = ev.data; S.lastMsg = Date.now(); if (m.type === 'built' || m.type === 'error' || m.type === 'clusters') S.reading = false;
+  if (m.type === 'progress') { status(m.msg, true); const k = /^벽·슬래브/.test(m.msg) ? 'walls' : /^면적표/.test(m.msg) ? 'area' : /층별 평면|블록을 풀어/.test(m.msg) ? 'plan' : null; if (k && S.prog && S.prog[k] !== 'done') progSet(k, 'run', (m.msg.match(/\d+\/\d+/) || [''])[0]); }
+  else if (m.type === 'error') { status('오류: ' + m.msg); S.busy = false; if (S.prog) for (const [k] of PROG) if (S.prog[k] === 'run') progSet(k, 'fail', m.msg); }
+  else if (m.type === 'opened') onOpened(m);
+  else if (m.type === 'layers') onLayers(m);
+  else if (m.type === 'clusters') onClusters(m);
+  else if (m.type === 'built') onBuilt(m);
+  else if (m.type === 'area') onArea(m);
+  else if (m.type === 'site') onSite(m);
+  else if (m.type === 'overview') { S.ov = m.ov; renderChk(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
+  else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`); }
+};
+
+// 읽는 중에 다시 읽기를 누르면 이전 작업을 끊고 새로 시작(큰 파일에 붙잡혀 멈춘 것처럼 보이는 것 방지)
+const WH = { err: worker.onerror, msg: worker.onmessage };
+function resetWorker() {
+  if (VIEWD) return; try { worker.terminate(); } catch (e) {}
+  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onerror = WH.err; worker.onmessage = WH.msg; S.reading = false;
+}
+// 응답이 오래 없으면 이유와 대처를 화면에 보여 줌(작업은 계속)
+setInterval(() => {
+  if (!S.reading || VIEWD) return; const s = (Date.now() - (S.lastMsg || Date.now())) / 1000;
+  if (s > 60) { status(`${Math.round(s)}초째 응답이 없습니다. 파일이 아주 크거나(특히 DXF) 이 도구가 못 읽는 형식일 수 있습니다. 같은 도면의 DWG가 있으면 그걸 고르고 [이 구성으로 다시 읽기]를 누르세요. 그대로 더 기다려도 됩니다.`, true); if (S.prog && S.prog.plan === 'run') progSet('plan', 'run', `응답 없음 ${Math.round(s)}초`); }
+}, 5000);
+// ── 진행 경과(단계별 체크) ──
+const PROG = [['plan', '평면도 읽기'], ['walls', '벽·슬래브·실 인식'], ['level', '단면도 레벨 읽기'], ['area', '면적표 구획 맞추기']];
+function progStart(need) { S.prog = { t0: Date.now() }; for (const [k] of PROG) S.prog[k] = need[k] ? 'wait' : 'none'; progRender(); }
+function progSet(k, st, txt) { if (!S.prog) return; S.prog[k] = st; S.prog[k + 'T'] = txt || ''; progRender(); }
+function progRender() {
+  const el = $('progList'), P = S.prog; if (!P) { el.hidden = true; return; }
+  el.hidden = false;
+  const ic = { wait: '<span style="color:var(--mut)">○</span>', run: '<span style="color:#1240e0">◐</span>', done: '<span style="color:#1f9d6a">✓</span>', fail: '<span style="color:#d2462f">✕</span>' };
+  let h = PROG.filter(([k]) => P[k] !== 'none').map(([k, t]) => `<li>${ic[P[k]]} ${t}${P[k + 'T'] ? ` <span class="hint">${esc(P[k + 'T'])}</span>` : ''}</li>`).join('');
+  const all = PROG.every(([k]) => P[k] === 'none' || P[k] === 'done' || P[k] === 'fail') && P.walls === 'done';
+  if (all) { const fl = floors(); h += `<li style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px;font-weight:600;color:#1f9d6a">✓ 완료 · ${fl.length}개 층 · ${((Date.now() - P.t0) / 1000).toFixed(0)}초</li>`; }
+  el.innerHTML = h;
+}
+
+// ── 1. 파일 ──
+function openFile(f, role) {
+  if (!f) return;
+  if (role === 'plan' && S.reading) resetWorker();
+  f.arrayBuffer().then(buf => {
+    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').innerHTML = `<strong>${esc(f.name)}</strong><br><span class="hint">${(f.size / 1e6).toFixed(1)}MB · 다른 파일을 고르려면 누르세요</span>`; }
+    else { $('fLevelTxt').textContent = '레벨 도면: ' + f.name; progSet('level', 'run'); }
+    const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
+    status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
+    if (role === 'plan') { S.reading = true; S.lastMsg = Date.now(); }
+    worker.postMessage({ type: 'open', buf, name: f.name, role }, [buf]);
+  });
+}
+// 여러 파일·폴더: 이름으로 역할을 나눠 읽는다(메이커의 폴더 불러오기와 같은 흐름)
+const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); openFile(fs[0], 'plan'); } };
+$('fPlan').onchange = e => openMany(e.target.files);
+$('fDir').onchange = e => openMany(e.target.files);
+$('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
+$('fLevel').onchange = e => openFile(e.target.files[0], 'level');
+$('fArea').onchange = e => { const f = e.target.files[0]; if (!f) return; f.arrayBuffer().then(buf => { S.areaFile = { buf, name: f.name }; $('fAreaTxt').textContent = '면적표: ' + f.name; sendArea(); }); };
+function sendArea() {
+  if (!S.areaFile) return;
+  if (!S.plans.size) { status('면적표를 받았습니다 · 평면도를 읽은 뒤 맞춥니다'); return; }
+  status('면적표 읽는 중', true); progSet('area', 'run');
+  const plans = [...S.plans.values()].map(p => ({ id: p.id, box: p.box, walls: { rects: p.walls.rects }, slabs: p.slabs }));
+  worker.postMessage({ type: 'area', buf: S.areaFile.buf.slice(0), name: S.areaFile.name, plans });
+}
+const AREA_NAME = { R: '세대(전용)', H: '공용(복도·홀)', C: '코어(계단·EV)', F: '기계·전기실', P: '주차장', G: '부대시설' };
+const floorKeyOf = g => g.lo === 99 ? '옥탑' : g.lo < 0 ? 'B' + (-g.lo) : g.lo + 'F';
+function onArea(m) {
+  if (!m.groups.length) { status('면적표: ' + (m.msg || '구획을 찾지 못했습니다')); progSet('area', 'fail', m.msg || '구획 없음'); return; }
+  S.area = { name: m.name, groups: m.groups };
+  rowsFromArea(); renderRows(); updateScene(true); showArea();
+  progSet('area', 'done', `층 묶음 ${m.groups.length}개`);
+  status(`면적표에서 ${m.groups.length}개 층 묶음 · 구획 ${m.groups.reduce((s, g) => s + g.pieces.length, 0)}개를 읽어 층 구성을 맞췄습니다`);
+}
+function showArea() {
+  const el = $('areaInfo'); if (!S.area) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `면적표 <b>${esc(S.area.name)}</b><br>` + S.area.groups.map(g => `${esc(g.lo === g.hi ? floorKeyOf(g) : floorKeyOf(g) + '~' + floorKeyOf({ lo: g.hi }))} → ${g.plan} · 구획 ${g.pieces.length}`).join('<br>')
+    + (S.roofNote ? `<br>${esc(S.roofNote)} · 면적표에는 없음` : '')
+    + (S.roofHint && !S.rows.some(r => r.plan === S.roofHint) ? `<br><span class="warn">${S.roofHint}: 어느 층에도 안 쓰인 작은 코어 평면입니다(옥탑 주기는 못 찾음).</span> <button id="roofAdd" style="min-height:26px;padding:2px 8px">옥탑으로 추가</button>` : '');
+  const rb = $('roofAdd'); if (rb) rb.onclick = () => { S.rows.push({ name: '옥탑', plan: S.roofHint, rep: 1, h: 3.5, area: null }); S.roofNote = `옥탑: ${S.roofHint} (직접 추가 · 층고 확인 필요)`; S.roofHint = null; renderRows(); updateScene(); showArea(); };
+}
+// 단면도 레벨에서 층고 추정: 기준층(반복 묶음)이 typH 간격으로 이어지는 구간을 찾고 위아래로 넓힌다
+function levelPlan(G) {
+  const typH = S.typH, L = [];
+  for (const x of S.levels.slice().sort((a, b) => a.v - b.v)) { if (x.v < -30 || x.v > 300) continue; const l = L[L.length - 1]; if (l && x.v - l.last < 0.35) { if (x.c > l.c0) { l.v = x.v; l.c0 = x.c; } l.last = x.v; } else L.push({ v: x.v, c0: x.c, last: x.v }); }
+  const vs = L.map(x => x.v), at = v => vs.findIndex(u => Math.abs(u - v) < 0.15);
+  const ti = G.findIndex(g => g.hi > g.lo); if (ti < 0 || vs.length < 4) return null;
+  const n = G[ti].hi - G[ti].lo + 1; let start = null;
+  for (const s0 of vs) { let ok = true; for (let k = 1; k < n; k++) if (at(s0 + k * typH) < 0) { ok = false; break; } if (ok) { start = s0; break; } }
+  if (start === null) return null;
+  const E = [], H = []; E[ti] = start; H[ti] = typH;
+  for (let gi = ti - 1; gi >= 0; gi--) { const rep = G[gi].hi - G[gi].lo + 1, j = at(E[gi + 1]) - rep; if (j < 0) return null; E[gi] = vs[j]; H[gi] = Math.round((E[gi + 1] - vs[j]) / rep * 100) / 100; }
+  for (let gi = ti + 1; gi < G.length; gi++) { const rep = G[gi].hi - G[gi].lo + 1, bot = E[gi - 1] + H[gi - 1] * (G[gi - 1].hi - G[gi - 1].lo + 1); E[gi] = bot; const nx = vs.find(u => u > bot + 1.5); H[gi] = nx ? Math.round((nx - bot) / rep * 100) / 100 : 3.5; }
+  return { E, H, vs };
+}
+function rowsFromArea() {
+  const G = S.area.groups, lp = levelPlan(G);
+  S.rows = G.map((g, i) => ({ name: floorKeyOf(g), plan: g.plan, rep: g.hi - g.lo + 1, h: lp ? lp.H[i] : g.hi > g.lo ? S.typH : g.lo < 0 ? 3.8 : g.lo === 1 ? 4.5 : 3.5, area: i }));
+  // 면적표에 없는 옥탑: 어느 층에도 안 쓰인 작은 코어 평면(맨 위 층 바닥의 30% 미만)을 맨 위에 붙인다
+  const pa = p => p.slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6;
+  const used = new Set(S.rows.map(r => r.plan)), last = S.rows[S.rows.length - 1], lastG = G[G.length - 1];
+  const topA = lastG.outline && lastG.outline.length ? lastG.outline.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6 : pa(S.plans.get(last.plan));
+  if (lastG.lo > 0 && lastG.lo !== 99) {
+    // 옥탑 후보: 어느 층에도 안 쓰인 작은 코어 평면. 도면 주기("옥탑층"·PH)가 있을 때만 자동으로 붙이고, 없으면 제안만
+    const cand = S.clusters.map(c => S.plans.get(c.id)).filter(p => p && S.use.has(p.id) && !used.has(p.id) && pa(p) > 30 && pa(p) < topA * 0.3 && (p.rooms || []).some(r => r.g === 'C'));
+    const ph = cand.find(p => (p.titles || []).some(t => /옥탑(?!\s*지붕)|PH|펜트/.test(t)));
+    S.roofHint = ph ? null : (cand[0] ? cand[0].id : null);
+    S.roofNote = ph ? `옥탑: ${ph.id} (도면 주기 "${(ph.titles || []).find(t => /옥탑|PH|펜트/.test(t))}")` : '';
+    if (ph) {
+      let h = 3.5;
+      if (lp) { const roof = lp.E[G.length - 1] + lp.H[G.length - 1] * last.rep, nx = lp.vs.find(u => u > roof + 1.5); if (nx && nx - roof < 8) h = Math.round((nx - roof) * 100) / 100; }
+      S.rows.push({ name: '옥탑', plan: ph.id, rep: 1, h, area: null });
+    }
+  }
+  // 1층 바닥을 0으로
+  const i1 = G.findIndex(g => g.lo >= 1); let z = 0; for (let i = 0; i < (i1 < 0 ? 0 : i1); i++) z -= S.rows[i].h * S.rows[i].rep;
+  $('baseEL').value = Math.round(z * 100) / 100;
+  S.lvNote = lp ? '층고는 단면도 레벨에서 맞춤' : '';
+}
+const drop = $('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.style.background = 'var(--line)'; });
+drop.addEventListener('dragleave', () => { drop.style.background = ''; });
+drop.addEventListener('drop', e => { e.preventDefault(); drop.style.background = ''; openMany(e.dataTransfer.files); });
+
+function onOpened(m) {
+  progSet('plan', 'done', `${(m.ms / 1000).toFixed(1)}초`);
+  $('s2').hidden = false;
+  $('blk').innerHTML = m.cands.map(c => `<option value="${esc(c.name)}"${c.name === m.def ? ' selected' : ''}>${esc(c.name === '*Model_Space' ? '모델 공간 전체' : c.name)} · ${c.count}개 객체</option>`).join('');
+  S.levels = []; addLevels(m.levels);
+  status(`읽기 완료 ${(m.ms / 1000).toFixed(1)}초 · 블록을 푸는 중`, true);
+  worker.postMessage({ type: 'block', name: m.def });
+}
+$('blk').onchange = () => worker.postMessage({ type: 'block', name: $('blk').value });
+
+// ── 2. 레이어 ──
+function onLayers(m) {
+  S.layers = m.layers; S.cls = Object.fromEntries(m.layers.map(l => [l.name, l.cls]));
+  $('segInfo').textContent = `선 ${m.segs.toLocaleString()}개 · 레이어 ${m.layers.length}개 (이름 앞의 외부참조 접두어는 합쳤습니다)`;
+  renderLayers();
+}
+function renderLayers() {
+  const order = { struct: 0, wall: 1, panel: 1, core: 2, open: 3, grid: 4, etc: 5 };
+  const list = S.layers.slice().sort((a, b) => (order[S.cls[a.name]] - order[S.cls[b.name]]) || b.count - a.count).slice(0, 120);
+  $('layers').innerHTML = '<table>' + list.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="n num">${l.count.toLocaleString()}</td><td style="width:92px"><select data-i="${i}" aria-label="${esc(l.name)} 분류">${CLS.map(([k, t]) => `<option value="${k}"${S.cls[l.name] === k ? ' selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('') + '</table>';
+  $('layers').querySelectorAll('select').forEach(sel => sel.onchange = () => { S.cls[list[+sel.dataset.i].name] = sel.value; $('rerun').textContent = '다시 계산 *'; });
+}
+$('rerun').onclick = () => { $('rerun').textContent = '다시 계산'; worker.postMessage({ type: 'reclusters', cls: S.cls }); };
+['tmin', 'tmax', 'close', 'dry'].forEach(id => $(id).onchange = () => build());
+
+// ── 층별 평면 카드 ──
+function onClusters(m) {
+  S.clusters = m.clusters; S.use = new Set(m.clusters.map(c => c.id)); S.plans.clear();
+  $('cardInfo').textContent = `${m.clusters.length}개 자동 분리 · 카드를 꺼서 제외할 수 있습니다`;
+  renderCards(); build();
+}
+function build() {
+  if (!S.clusters.length) return;
+  if (S.sample) { renderCards(); status('샘플은 미리 계산된 결과라 다시 계산은 DWG를 올렸을 때만 됩니다'); return; }
+  S.busy = true;
+  worker.postMessage({ type: 'build', cls: S.cls, use: [...S.use], ref: $('refSel').value || S.ref, opt: { tmin: +$('tmin').value, tmax: +$('tmax').value, close: +$('close').value, dry: $('dry').checked } });
+}
+function renderCards() {
+  $('cards').innerHTML = S.clusters.map(c => {
+    const p = S.plans.get(c.id), on = S.use.has(c.id);
+    const w = (c.box.x1 - c.box.x0) / 1000, h = (c.box.y1 - c.box.y0) / 1000;
+    const area = p ? p.slabs.reduce((s, q) => s + Math.abs(polyArea(q)), 0) / 1e6 : 0;
+    const how = p ? (p.shift.how === '기준' ? '<span class="ok">정렬 기준</span>' : p.shift.how === '중심' ? '<span class="warn">중심 맞춤(확인 필요)</span>' : `<span class="ok">${p.shift.how} 맞춤</span>`) : '';
+    return `<div class="card${on ? '' : ' off'}${S.ref === c.id ? ' ref' : ''}" data-id="${c.id}"><canvas></canvas><div class="meta">
+      <div class="t"><b>${c.id}</b><label class="hint"><input type="checkbox" ${on ? 'checked' : ''} data-use="${c.id}" title="이 평면을 인식 계산에 포함합니다. 3D에는 3단계 층 구성에 넣은 평면만 보입니다."> 계산 포함</label></div>
+      <div class="s num">${w.toFixed(0)}×${h.toFixed(0)}m${p ? ` · 벽 ${p.walls.rects.length + p.walls.cols.length} · 바닥 ${area.toFixed(0)}m²` : ''}</div>
+      <div class="s">${how}</div>
+      ${p && p.titles && p.titles.length ? `<div class="s hint">도면 주기: ${esc(p.titles.slice(0, 3).join(', '))}</div>` : ''}
+      <div class="s" data-usedby="${c.id}"></div>
+      <div class="row"><button data-add="${c.id}">층으로 추가</button><button data-ref="${c.id}">기준으로</button></div></div></div>`;
+  }).join('');
+  $('cards').querySelectorAll('.card').forEach(el => drawThumb(el.querySelector('canvas'), S.clusters.find(c => c.id === el.dataset.id)));
+  markCards();
+  $('cards').querySelectorAll('[data-use]').forEach(cb => cb.onchange = () => { cb.checked ? S.use.add(cb.dataset.use) : S.use.delete(cb.dataset.use); build(); });
+  $('cards').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { S.rows.push({ name: nextName(), plan: b.dataset.add, rep: 1, h: S.typH }); renderRows(); updateScene(); });
+  $('cards').querySelectorAll('[data-ref]').forEach(b => b.onclick = () => { $('refSel').value = b.dataset.ref; build(); });
+  $('refSel').innerHTML = '<option value="">자동</option>' + S.clusters.filter(c => S.use.has(c.id)).map(c => `<option${S.ref === c.id ? ' selected' : ''}>${c.id}</option>`).join('');
+}
+function drawThumb(cv, c) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth || 220, H = cv.clientHeight || 150;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const bw = c.box.x1 - c.box.x0, bh = c.box.y1 - c.box.y0, k = Math.min((W - 12) / bw, (H - 12) / bh);
+  const ox = (W - bw * k) / 2, oy = (H + bh * k) / 2;
+  const X = x => ox + x * k, Y = y => oy - y * k;
+  const p = S.plans.get(c.id);
+  if (p) {
+    g.fillStyle = 'rgba(18,64,224,.10)'; g.strokeStyle = 'rgba(18,64,224,.7)'; g.lineWidth = 1;
+    for (const s of p.slabs) { g.beginPath(); s.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, X(q[0] - c.box.x0), Y(q[1] - c.box.y0))); g.closePath(); g.fill(); g.stroke(); }
+  }
+  g.lineWidth = 0.6;
+  for (let cl = 3; cl >= 0; cl--) {
+    g.strokeStyle = COL[cl]; g.globalAlpha = p && cl < 2 ? 0.35 : 0.8; g.beginPath();
+    for (let i = 0; i < c.cls.length; i++) if (c.cls[i] === cl) { g.moveTo(X(c.seg[4 * i]), Y(c.seg[4 * i + 1])); g.lineTo(X(c.seg[4 * i + 2]), Y(c.seg[4 * i + 3])); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  if (p) {
+    g.fillStyle = '#d2462f';
+    for (const r of p.walls.rects) { g.beginPath(); for (let i = 0; i < 4; i++) (i ? g.lineTo : g.moveTo).call(g, X(r[2 * i] - c.box.x0), Y(r[2 * i + 1] - c.box.y0)); g.closePath(); g.fill(); }
+    for (const q of p.walls.cols) { g.beginPath(); q.forEach((v, i) => (i ? g.lineTo : g.moveTo).call(g, X(v[0] - c.box.x0), Y(v[1] - c.box.y0))); g.closePath(); g.fill(); }
+  }
+}
+const polyArea = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+
+function onBuilt(m) {
+  S.busy = false; S.ref = m.ref; S.plans = new Map(m.plans.map(p => [p.id, p]));
+  if (!S.rows.length || S.rows.some(r => !S.plans.has(r.plan))) { if (S.multi) S.rows = rowsFromTitles() || []; if (!S.rows.length) defaultRows(); }
+  if (S.multi && S.bi >= 0) {
+    saveCur();
+    if (S.multiLoading) {
+      progSet('walls', 'done', `평면 ${m.plans.length}개`);
+      if (S.bi + 1 < S.bldgs.length) { nextB(S.bi + 1); return; }
+      finishMulti();
+    } else if (S.reloadOne) { S.reloadOne = false; }
+  }
+  progSet('walls', 'done', `평면 ${m.plans.length}개`);
+  if (S.areaFile) sendArea();
+  $('s3').hidden = false; $('s4').hidden = false; $('vbar').hidden = false; $('secbar').hidden = false; $('empty').hidden = true; $('vstat').hidden = false;
+  renderCards(); renderRows(); updateScene(true);
+  const n = m.plans.reduce((s, p) => s + p.walls.rects.length + p.walls.cols.length, 0);
+  status(`평면 ${m.plans.length}개 · 벽 ${n.toLocaleString()}개 인식 · 층 구성을 확인하세요`);
+}
+
+// ── 3. 층 구성 ──
+function defaultRows() {
+  // 같은 평면(벽 수·바닥 면적이 같은 것)은 한 번만
+  const seen = []; S.rows = [];
+  for (const c of S.clusters) {
+    const p = S.plans.get(c.id); if (!p) continue;
+    const a = p.slabs.reduce((s, q) => s + Math.abs(polyArea(q)), 0), n = p.walls.rects.length;
+    if (seen.some(o => Math.abs(o.a - a) < a * 0.03 && Math.abs(o.n - n) <= Math.max(2, n * 0.05))) continue;
+    seen.push({ a, n }); S.rows.push({ name: c.id, plan: c.id, rep: 1, h: S.typH });
+  }
+}
+function nextName() { return (S.rows.length + 1) + 'F'; }
+function markCards() {
+  document.querySelectorAll('[data-usedby]').forEach(el => {
+    const id = el.dataset.usedby, rs = S.rows.filter(r => r.plan === id);
+    el.innerHTML = rs.length ? `<span class="ok">3D 층: ${rs.map(r => { const mm = r.rep > 1 && String(r.name).match(/^(\D*?)(\d+)(\D*)$/); return esc(mm ? `${r.name}~${mm[1]}${+mm[2] + (r.rep - 1) * (/^B/i.test(r.name) ? -1 : 1)}${mm[3]}` : r.rep > 1 ? `${r.name} ×${r.rep}` : r.name); }).join(', ')}</span>` : '<span class="hint">층 구성에 없음 · 3D에 안 보임</span>';
+  });
+}
+function topSend() { const b = $('toPropTop'); if (b) b.hidden = VIEWD || window.parent === window || !S.rows.length || !S.plans.size; }
+function renderRows() {
+  markCards(); topSend();
+  if (document.activeElement !== $('projName')) $('projName').value = S.name || '';
+  const opts = [...S.plans.keys()];
+  $('rows').tBodies[0].innerHTML = S.rows.map((r, i) => `<tr data-i="${i}"><td><input type="text" value="${esc(r.name)}" data-k="name" aria-label="층 이름"></td><td><select data-k="plan" aria-label="평면">${opts.map(o => `<option${o === r.plan ? ' selected' : ''}>${o}</option>`).join('')}</select></td><td><input type="number" min="1" value="${r.rep}" data-k="rep" aria-label="반복"></td><td><input type="number" step="0.1" value="${r.h}" data-k="h" aria-label="층고"></td><td><button class="x" data-del="${i}" aria-label="삭제">✕</button></td></tr>`).join('');
+  $('rows').querySelectorAll('[data-k]').forEach(el => el.onchange = () => {
+    const r = S.rows[+el.closest('tr').dataset.i], k = el.dataset.k;
+    r[k] = k === 'rep' ? Math.max(1, parseInt(el.value) || 1) : k === 'h' ? Math.max(0.5, parseFloat(el.value) || S.typH) : el.value;
+    if (k === 'plan' && r.area != null && S.area && S.area.groups[r.area] && S.area.groups[r.area].plan !== r.plan) r.area = null;
+    updateScene(); showTotal();
+  });
+  $('rows').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { S.rows.splice(+b.dataset.del, 1); renderRows(); updateScene(); });
+  $('lvPlan').innerHTML = opts.map(o => `<option${o === S.ref ? ' selected' : ''}>${o}</option>`).join('');
+  showTotal();
+}
+function floors() { return floorsB(S); }
+function floorsB(B) {
+  const bo = B === S ? (S.multi ? S.bldgs[S.bi] : null) : B;
+  const out = []; let z = parseFloat($('baseEL').value || 0) * 1000 + ((bo && bo.zOff) || 0) * 1000;
+  for (const r of (B.rows || [])) {
+    if (!B.plans || !B.plans.has(r.plan)) continue;
+    const mm = String(r.name).match(/^(\D*?)(\d+)(\D*)$/), dn = /^B/i.test(r.name) ? -1 : 1;
+    for (let k = 0; k < r.rep; k++) {
+      const name = r.rep > 1 ? (mm ? mm[1] + (parseInt(mm[2]) + k * dn) + mm[3] : `${r.name}-${k + 1}`) : r.name;
+      out.push({ name, planId: r.plan, z, h: r.h * 1000, area: r.area }); z += r.h * 1000;
+    }
+  }
+  return out;
+}
+function showTotal() { try { if (S.multi) renderChk(); } catch (e) { } const f = floors(); const t = f.reduce((s, x) => s + x.h, 0) / 1000; $('totalH').textContent = `${f.length}개 층 · 높이 ${t.toFixed(2)}m`; }
+$('addRow').onclick = () => { S.rows.push({ name: nextName(), plan: S.ref || [...S.plans.keys()][0], rep: 1, h: S.typH }); renderRows(); updateScene(); };
+['baseEL', 'slabT'].forEach(id => $(id).onchange = () => { updateScene(); showTotal(); });
+
+function addLevels(lv) {
+  if (!lv) return;
+  const m = new Map(S.levels.map(x => [x.v, x.c])); for (const x of lv.list) m.set(x.v, (m.get(x.v) || 0) + x.c);
+  S.levels = [...m].map(([v, c]) => ({ v, c })).sort((a, b) => a.v - b.v);
+  if (lv.typical) { S.typH = lv.typical; $('lvTyp').textContent = `· 대표 층고 ${lv.typical}m`; }
+  $('lvBox').hidden = !S.levels.length;
+  $('chips').innerHTML = S.levels.map(x => `<button class="chip num${S.lvSel.has(x.v) ? ' on' : ''}" data-v="${x.v}" title="${x.c}회">${x.v.toFixed(2)}</button>`).join('');
+  $('chips').querySelectorAll('.chip').forEach(b => b.onclick = () => { const v = +b.dataset.v; S.lvSel.has(v) ? S.lvSel.delete(v) : S.lvSel.add(v); b.classList.toggle('on'); });
+}
+$('lvMake').onclick = () => {
+  const L = [...S.lvSel].sort((a, b) => a - b);
+  if (L.length < 2) { status('레벨을 두 개 이상 고르세요'); return; }
+  const plan = $('lvPlan').value;
+  $('baseEL').value = L[0];
+  S.rows = L.slice(0, -1).map((v, i) => ({ name: `EL${v.toFixed(2)}`, plan, rep: 1, h: Math.round((L[i + 1] - v) * 100) / 100 }));
+  renderRows(); updateScene(true);
+  status(`레벨 ${L.length}개로 ${S.rows.length}개 층을 만들었습니다 · 층마다 평면을 바꿔주세요`);
+};
+
+// ── 3D ──
+const THREE = await import('three');
+const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+const box = $('viewer');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+renderer.localClippingEnabled = true;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
+box.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(40, 1, 0.5, 5000); cam.up.set(0, 0, 1); cam.position.set(80, -90, 70);
+const ortho = new THREE.OrthographicCamera(-50, 50, 50, -50, 0.1, 10000);
+let active = cam, VIEW = '3d', orthoHalf = 50;
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d2ea, 2.1));
+const sun = new THREE.DirectionalLight(0xfff6ea, 2.2); sun.position.set(60, -40, 120); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe7ff, 0.9); fill.position.set(-80, 60, 40); scene.add(fill);
+// 색: 밝은 웜화이트 벽, 맑은 하늘색 슬래브, 단면은 주홍(벽)·코발트(슬래브)
+const matW = new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: .62, metalness: 0 });
+const matS = new THREE.MeshStandardMaterial({ color: 0xc4d6ff, roughness: .55, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const WALL3D = 0xf6f2ea, WALLPLAN = 0x343c58;
+const matWE = new THREE.LineBasicMaterial({ color: 0x1b2340, transparent: true, opacity: .62 });
+const matE = new THREE.LineBasicMaterial({ color: 0x1240e0, transparent: true, opacity: .7 });
+const capW = new THREE.MeshBasicMaterial({ color: 0xec4a26, side: THREE.BackSide });
+const capS = new THREE.MeshBasicMaterial({ color: 0x1f4fe6, side: THREE.BackSide });
+// 지반(흙, 반투명)과 지하 천장 슬래브
+const matG = new THREE.MeshStandardMaterial({ color: 0xa88b62, roughness: 1, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide });
+const matGT = new THREE.MeshStandardMaterial({ color: 0x8faa6e, roughness: 1, transparent: true, opacity: .55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+const matGE = new THREE.LineBasicMaterial({ color: 0x6b5233, transparent: true, opacity: .8 });
+const capG = new THREE.MeshBasicMaterial({ color: 0x8a6a3e, side: THREE.BackSide });
+const matC = new THREE.MeshStandardMaterial({ color: 0xd9d1bf, roughness: .7, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const capC = new THREE.MeshBasicMaterial({ color: 0x6d6553, side: THREE.BackSide });
+const matGl = new THREE.MeshStandardMaterial({ color: 0x9cc3ec, roughness: .15, metalness: .1, transparent: true, opacity: .38, depthWrite: false, side: THREE.DoubleSide });
+const matGlE = new THREE.LineBasicMaterial({ color: 0x4f6f96, transparent: true, opacity: .75 });
+const clipMats = [matW, matS, matWE, matE, capW, capS, matGl, matGlE, matG, matGT, matGE, capG, matC, capC];
+let root = new THREE.Group(); scene.add(root);
+const guide = new THREE.Group(); scene.add(guide);
+const geoCache = new Map();
+let showW = true, showS = true, explode = false, showG = false, showC = false, showGl = true;
+// GL: 1층 바닥(이름이 B·지하가 아닌 첫 층), 없으면 0
+const isBase = f => /^(B\d|지하)/i.test(f.name);
+function glZ(fl) { const g = fl.find(f => !isBase(f)); return g ? g.z / 1000 : 0; }
+const SEC = { mode: 'off', flip: false, v: 0, plane: new THREE.Plane(), bb: null };
+function resize() { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); setOrthoFrustum(); }
+function setOrthoFrustum() { const a = (box.clientWidth || 1) / (box.clientHeight || 1); ortho.left = -orthoHalf * a; ortho.right = orthoHalf * a; ortho.top = orthoHalf; ortho.bottom = -orthoHalf; ortho.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(box); resize();
+renderer.setAnimationLoop(() => { ctl.update(); renderer.render(scene, active); });
+
+function originB(B) { const p = B.plans.get(B.ref) || [...B.plans.values()][0]; return [p.box.x0 + p.shift.dx, p.box.y0 + p.shift.dy]; }
+function origin() { return originB(S); }
+// 층 바닥 외곽: 면적표가 있으면 면적표 구획을 합친 외곽, 없으면 벽으로 추정한 외곽
+function slabsOfB(B, planId, area) {
+  const g = area != null && B.area ? B.area.groups[area] : null;
+  if (g && g.plan === planId && g.outline && g.outline.length) return g.outline;
+  const p = B.plans.get(planId), sl = p.slabs;
+  if (!S.multi) return sl;
+  // 매스 외곽(큰 것부터): ① 배치도에 그려진 그 동 외곽(설계개요 건축면적과 3% 안) ② 사각형에 가까우면(95% 이상) 사각형 · 부분 층은 평면 그대로
+  const bo = B === S ? S.bldgs[S.bi] : B;
+  // 상부 오픈(X 표기)이 있는 층: 바닥은 조각뿐이지만 건물 외형은 아래층과 같음
+  if (p.void) { const fl = (B.rows || []).filter(r => B.plans.has(r.plan)), i = fl.findIndex(r => r.plan === planId); const below = i > 0 ? fl[i - 1].plan : null; if (below && below !== planId && !B.plans.get(below).void) { const pb = B.plans.get(below); return slabsOfB(B, below, null).map(P => P.map(q => [q[0] + pb.shift.dx - p.shift.dx, q[1] + pb.shift.dy - p.shift.dy])); } }
+  const full = fullFloor(B, planId);
+  if (bo && bo.fpLocal && full) return [bo.fpLocal.map(q => [q[0] - p.shift.dx, q[1] - p.shift.dy])];
+  return sl.map(P => rectSnap(P));
+}
+function fullFloor(B, planId) {
+  const fl = (B.rows || []).filter(r => B.plans.has(r.plan)), g = fl.find(r => !/^B\d|지하/i.test(r.name)); if (!g) return false;
+  const A = id => B.plans.get(id).slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0);
+  return A(planId) >= A(g.plan) * 0.85;
+}
+// 둘레 사각형(주 방향 기준)에 대한 면적비가 95% 이상이면 그 사각형으로(작은 요철은 매스에서 생략)
+function rectSnap(P) {
+  if (!P || P.length < 5) return P;
+  // 주 방향: 변 길이를 0~90° 각도별로 합산(한 변이 살짝 비뚤어도 흔들리지 않게)
+  const bins = new Float64Array(180);
+  for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let g = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; g = ((g % 90) + 90) % 90; bins[Math.round(g * 2) % 180] += L; }
+  let bi = 0; for (let i = 1; i < 180; i++) if (bins[i] > bins[bi]) bi = i;
+  const best = { th: bi / 2 * Math.PI / 180 };
+  const c = Math.cos(-best.th), s = Math.sin(-best.th), R = P.map(q => [c * q[0] - s * q[1], s * q[0] + c * q[1]]);
+  const xs = R.map(q => q[0]), ys = R.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const c2 = Math.cos(best.th), s2 = Math.sin(best.th), back = r => r.map(q => [Math.round(c2 * q[0] - s2 * q[1]), Math.round(s2 * q[0] + c2 * q[1])]);
+  const A = Math.abs(polyArea(P));
+  if (A >= (x1 - x0) * (y1 - y0) * 0.95) return back([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+  // 바깥으로 튀어나온 작은 부분(외부 계단 등) 빼고 본체 사각형: 1m 칸으로 줄마다 덮인 길이를 재서 절반 이상 덮인 범위
+  const cell = 1000, W = Math.ceil((x1 - x0) / cell), H = Math.ceil((y1 - y0) / cell); if (W * H > 400000) return P;
+  const inP = (x, y) => { let c = false; for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const a = R[i], b = R[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const g = new Uint8Array(W * H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) g[j * W + i] = inP(x0 + (i + .5) * cell, y0 + (j + .5) * cell) ? 1 : 0;
+  const rowC = [...Array(H)].map((_, j) => { let t = 0; for (let i = 0; i < W; i++) t += g[j * W + i]; return t; }), colC = [...Array(W)].map((_, i) => { let t = 0; for (let j = 0; j < H; j++) t += g[j * W + i]; return t; });
+  const rng = (C, n) => { const m = Math.max(...C); let a = 0, b = n - 1; while (a < n && C[a] < m * 0.5) a++; while (b > a && C[b] < m * 0.5) b--; return [a, b + 1]; };
+  const [ja, jb] = rng(rowC, H), [ia, ib] = rng(colC, W);
+  let inR = 0, out = 0; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const v = g[j * W + i], r = i >= ia && i < ib && j >= ja && j < jb; if (r) inR += v; else out += v; }
+  const RA = (ib - ia) * (jb - ja);
+  if (RA > 0 && inR >= RA * 0.95 && out <= (inR + out) * 0.05) return back([[x0 + ia * cell, y0 + ja * cell], [x0 + ib * cell, y0 + ja * cell], [x0 + ib * cell, y0 + jb * cell], [x0 + ia * cell, y0 + jb * cell]]);
+  return P;
+}
+function slabsOf(planId, area) { return slabsOfB(S, planId, area); }
+function geoFor(planId, h, slabT, area, B = S, bk = '') {
+  const key = bk + '|' + planId + '_' + h + '_' + slabT + '_' + area;
+  if (geoCache.has(key)) return geoCache.get(key);
+  const p = B.plans.get(planId), o = originB(B), sl = slabsOfB(B, planId, area), dx = p.shift.dx - o[0], dy = p.shift.dy - o[1];
+  const mesh = C.planMesh({ ...p, slabs: sl, shift: { dx, dy } }, h, slabT);
+  const mk = arr => { const g = new THREE.BufferGeometry(); const a = new Float32Array(arr.length); for (let i = 0; i < arr.length; i++) a[i] = arr[i] / 1000; g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeVertexNormals(); return g; };
+  const w = mk(mesh.walls), s = mk(mesh.slabs);
+  // 유리 외피: 외곽선 중 벽이 닿지 않는 구간(커튼월·창)에 얇은 유리판 + 멀리언
+  let runs = [], blank = []; try { const fr = C.facadeRuns(p, sl); runs = fr.infer === 'glass' ? fr.glass.concat(fr.blank) : fr.glass; blank = fr.infer === 'glass' ? [] : fr.blank; } catch (e) { runs = []; }
+  const gv = [], lv = [], tg = 40, z0 = slabT, z1 = h;
+  for (const [ax0, ay0, bx0, by0] of runs) {
+    const ax = ax0 + dx, ay = ay0 + dy, bx = bx0 + dx, by = by0 + dy, L = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / L * tg, ny = (bx - ax) / L * tg;
+    const q = [[ax - nx, ay - ny], [bx - nx, by - ny], [bx + nx, by + ny], [ax + nx, ay + ny]];
+    for (let i = 0; i < 4; i++) { const A = q[i], B = q[(i + 1) % 4]; gv.push(A[0], A[1], z0, B[0], B[1], z0, B[0], B[1], z1, A[0], A[1], z0, B[0], B[1], z1, A[0], A[1], z1); }
+    lv.push(ax, ay, z1, bx, by, z1, ax, ay, z0 + 900, bx, by, z0 + 900);
+    const n = Math.max(1, Math.round(L / 1500)); for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n; lv.push(x, y, z0, x, y, z1); }
+  }
+  // 재료 미확인 외피: 벽도 창호 선도 없는 외곽 구간은 얇은 불투명 판으로 막아 둠
+  const bv = [];
+  for (const [ax0, ay0, bx0, by0] of blank) { const ax = ax0 + dx, ay = ay0 + dy, bx = bx0 + dx, by = by0 + dy; bv.push(ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1); }
+  const bl = mk(bv);
+  const gl = mk(gv), ml = new THREE.BufferGeometry(); ml.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(lv, v => v / 1000), 3));
+  const r = { w, s, e: new THREE.EdgesGeometry(s, 30), we: new THREE.EdgesGeometry(w, 30), gl, ml, bl, glassN: runs.length };
+  geoCache.set(key, r); return r;
+}
+function updateScene(fit) {
+  if (!S.plans.size) return;
+  geoCache.forEach(g => { g.w.dispose(); g.s.dispose(); g.e.dispose(); g.we.dispose(); g.gl.dispose(); g.ml.dispose(); g.bl && g.bl.dispose(); }); geoCache.clear();
+  scene.remove(root); root = new THREE.Group(); scene.add(root);
+  const slabT = +$('slabT').value || 200, fl = floors();
+  let tris = 0;
+  // 여러 동: 다른 동은 배치도 위치에 같이 세움(지금 고치는 동은 아래에서 따로)
+  const bset = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => i) : [-1];
+  const curGrp = new THREE.Group(); root.add(curGrp);
+  for (const bi of bset) {
+    const B = bi < 0 || bi === S.bi ? S : S.bldgs[bi]; if (!B.plans || !B.plans.size) continue;
+    const tgt = bi < 0 ? curGrp : new THREE.Group(); if (bi >= 0) { placeGroup(tgt, B, bi); if (bi === S.bi) curGrp.add(tgt); else root.add(tgt); }
+    const bfl = B === S ? fl : floorsB(B);
+  bfl.forEach((f, i) => {
+    const g = geoFor(f.planId, f.h, slabT, f.area, B, String(bi));
+    const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
+    if (showW) { grp.add(new THREE.Mesh(g.w, matW)); grp.add(new THREE.LineSegments(g.we, matWE)); grp.add(new THREE.Mesh(g.w, capW)); }
+    if (showW && g.bl && g.bl.attributes.position.count) grp.add(new THREE.Mesh(g.bl, matW));
+    if (showGl && g.glassN && f.z / 1000 >= glZ(fl) - 0.01) { const gm = new THREE.Mesh(g.gl, matGl); gm.renderOrder = 1; grp.add(gm, new THREE.LineSegments(g.ml, matGlE)); }
+    if (showS) { grp.add(new THREE.Mesh(g.s, matS)); grp.add(new THREE.LineSegments(g.e, matE)); grp.add(new THREE.Mesh(g.s, capS)); }
+    tris += (g.w.attributes.position.count + g.s.attributes.position.count) / 3;
+    tgt.add(grp);
+  });
+  }
+  // 지하 천장: 맨 위 지하층 외곽대로 GL에 슬래브를 덮음
+  const gl = glZ(fl), bases = fl.map((f, i) => [f, i]).filter(([f]) => f.z / 1000 < gl - 0.01);
+  if (showC && bases.length && !(S.multi && S.bldgs.length > 1)) {
+    const [bf, bi] = bases[bases.length - 1], p = S.plans.get(bf.planId), o = origin(), t = slabT / 1000;
+    const shapes = p.slabs.map(sl => new THREE.Shape(sl.map(q => new THREE.Vector2((q[0] + p.shift.dx - o[0]) / 1000, (q[1] + p.shift.dy - o[1]) / 1000))));
+    const g = new THREE.ExtrudeGeometry(shapes, { depth: t, bevelEnabled: false });
+    const m = new THREE.Group(); m.position.z = (bf.z + bf.h) / 1000 - t + (explode ? bi * 4 + 2 : 0);
+    m.add(new THREE.Mesh(g, matC), new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), matWE), new THREE.Mesh(g, capC));
+    root.add(m);
+  }
+  // 단면 기능용 전체 범위(자르기 전, 지반 제외)
+  SEC.bb = new THREE.Box3().setFromObject(root);
+  if (showG && !SEC.bb.isEmpty()) {
+    const b = SEC.bb, pad = 25, zb = Math.min(b.min.z, gl) - 3, hgt = gl - zb;
+    const gx = b.max.x - b.min.x + pad * 2, gy = b.max.y - b.min.y + pad * 2;
+    const g = new THREE.BoxGeometry(gx, gy, hgt);
+    const m = new THREE.Mesh(g, matG); m.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, zb + hgt / 2); m.renderOrder = 2;
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(gx, gy), matGT); top.position.set(m.position.x, m.position.y, gl - 0.02); top.renderOrder = 3;
+    const ed = new THREE.LineSegments(new THREE.EdgesGeometry(g), matGE); ed.position.copy(m.position);
+    const cap = new THREE.Mesh(g, capG); cap.position.copy(m.position);
+    root.add(m, top, ed, cap);
+  }
+  $('vstat').textContent = (S.multi && S.bldgs.length > 1 ? `${S.bldgs.length}개 동 · 지금 고치는 동 ${S.bldgs[S.bi] ? S.bldgs[S.bi].name : ''} ${fl.length}개 층` : `${fl.length}개 층`) + ` · 삼각형 ${Math.round(tris).toLocaleString()}`;
+  $('secFloor').innerHTML = fl.map((f, i) => `<option value="${i}">${esc(f.name)} · EL${(f.z / 1000).toFixed(2)}</option>`).join('');
+  setSection(SEC.mode, true);
+  if (fit) fitView();
+}
+function fitView() {
+  if (VIEW !== '3d') { setView(VIEW); return; }
+  const b = SEC.bb && !SEC.bb.isEmpty() ? SEC.bb : new THREE.Box3().setFromObject(root); if (b.isEmpty()) return;
+  const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();
+  ctl.target.copy(c); cam.position.set(c.x + s * .7, c.y - s * .8, c.z + s * .55); cam.near = s / 500; cam.far = s * 20; cam.updateProjectionMatrix();
+}
+const tog = (id, f) => $(id).onclick = () => { f(); $(id).classList.toggle('on'); updateScene(); };
+tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vExp', () => explode = !explode);
+$('vFit').onclick = fitView;
+
+// ── 단면 ──
+const AX = { h: 'z', x: 'x', y: 'y' };
+function secRange() { const b = SEC.bb, a = AX[SEC.mode]; return [b.min[a], b.max[a]]; }
+function setSection(mode, keep) {
+  const prev = SEC.mode; SEC.mode = mode;
+  document.querySelectorAll('#secbar [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === mode));
+  const on = mode !== 'off' && SEC.bb && !SEC.bb.isEmpty();
+  $('secCtl').hidden = !on; $('secFloorBox').hidden = mode !== 'h';
+  clipMats.forEach(m => { m.clippingPlanes = on ? [SEC.plane] : []; m.needsUpdate = true; });
+  capW.visible = capS.visible = capG.visible = capC.visible = on;
+  if (!on) { guide.clear(); return; }
+  const [lo, hi] = secRange();
+  const r = $('secRange'); r.min = lo.toFixed(2); r.max = hi.toFixed(2); r.step = ((hi - lo) / 500).toFixed(3);
+  if (!keep || prev !== mode || SEC.v < lo || SEC.v > hi) SEC.v = mode === 'h' ? Math.min(hi, lo + (hi - lo) * 0.55) : (lo + hi) / 2;
+  r.value = SEC.v; applySection();
+}
+function applySection() {
+  const m = SEC.mode, v = SEC.v, s = SEC.flip ? 1 : -1;
+  const n = m === 'h' ? new THREE.Vector3(0, 0, s) : m === 'x' ? new THREE.Vector3(s, 0, 0) : new THREE.Vector3(0, s, 0);
+  SEC.plane.set(n, -s * v);
+  $('secVal').textContent = m === 'h' ? `EL ${v >= 0 ? '+' : ''}${v.toFixed(2)}m` : `${m === 'x' ? '동서' : '남북'} ${(v - secRange()[0]).toFixed(1)}m`;
+  // 자르는 위치 표시 틀
+  guide.clear();
+  const b = SEC.bb, pad = 2, mat = new THREE.LineBasicMaterial({ color: 0x1240e0, transparent: true, opacity: .8 });
+  let pts;
+  if (m === 'h') pts = [[b.min.x - pad, b.min.y - pad, v], [b.max.x + pad, b.min.y - pad, v], [b.max.x + pad, b.max.y + pad, v], [b.min.x - pad, b.max.y + pad, v]];
+  else if (m === 'x') pts = [[v, b.min.y - pad, b.min.z - pad], [v, b.max.y + pad, b.min.z - pad], [v, b.max.y + pad, b.max.z + pad], [v, b.min.y - pad, b.max.z + pad]];
+  else pts = [[b.min.x - pad, v, b.min.z - pad], [b.max.x + pad, v, b.min.z - pad], [b.max.x + pad, v, b.max.z + pad], [b.min.x - pad, v, b.max.z + pad]];
+  const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(...p)));
+  guide.add(new THREE.LineLoop(g, mat));
+  const fillG = new THREE.BufferGeometry().setFromPoints([0, 1, 2, 0, 2, 3].map(i => new THREE.Vector3(...pts[i])));
+  guide.add(new THREE.Mesh(fillG, new THREE.MeshBasicMaterial({ color: 0x1240e0, transparent: true, opacity: .05, side: THREE.DoubleSide, depthWrite: false })));
+}
+document.querySelectorAll('#secbar [data-sec]').forEach(b => b.onclick = () => setSection(b.dataset.sec));
+$('secRange').oninput = e => { SEC.v = +e.target.value; applySection(); };
+$('secFlip').onclick = () => { SEC.flip = !SEC.flip; $('secFlip').classList.toggle('on', SEC.flip); applySection(); };
+$('secFloor').onchange = e => {
+  const f = floors()[+e.target.value]; if (!f) return;
+  SEC.v = f.z / 1000 + (explode ? +e.target.value * 4 : 0) + 1.2; $('secRange').value = SEC.v; applySection();
+};
+$('secFace').onclick = () => {
+  const m = SEC.mode, f = SEC.flip;
+  setView(m === 'h' ? (f ? 'bottom' : 'top') : m === 'x' ? (f ? 'left' : 'right') : (f ? 'front' : 'back'));
+};
+
+// ── 고정 뷰(정투영, 회전 잠금) ──
+const VDIR = { top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0] };
+function setView(v) {
+  VIEW = v;
+  document.querySelectorAll('#views [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v || (v === 'bottom' && b.dataset.view === 'top')));
+  const b = SEC.bb && !SEC.bb.isEmpty() ? SEC.bb : new THREE.Box3().setFromObject(root);
+  if (v === '3d') {
+    matW.color.set(WALL3D); matWE.color.set(0x1b2340);
+    active = cam; ctl.object = cam; ctl.enableRotate = true; VIEW = '3d'; fitView(); return;
+  }
+  if (b.isEmpty()) return;
+  const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), d = sz.length() * 2 + 10;
+  // 단면이 켜져 있으면 자른 위치를 중심으로
+  if (SEC.mode === 'h' && (v === 'top' || v === 'bottom')) c.z = SEC.v;
+  if (SEC.mode === 'x' && (v === 'right' || v === 'left')) c.x = SEC.v;
+  if (SEC.mode === 'y' && (v === 'front' || v === 'back')) c.y = SEC.v;
+  const dir = new THREE.Vector3(...VDIR[v]);
+  const vert = v === 'top' || v === 'bottom';
+  matW.color.set(vert ? WALLPLAN : WALL3D); matWE.color.set(vert ? 0x0b1020 : 0x1b2340);
+  ortho.up.set(0, vert ? 1 : 0, vert ? 0 : 1);
+  ortho.position.copy(c).addScaledVector(dir, d); ortho.near = 0.1; ortho.far = d * 3;
+  ortho.lookAt(c);
+  const a = (box.clientWidth || 1) / (box.clientHeight || 1);
+  const w = vert ? sz.x : (v === 'front' || v === 'back') ? sz.x : sz.y, h = vert ? sz.y : sz.z;
+  orthoHalf = Math.max(h, w / a) / 2 * 1.28; ortho.zoom = 1; setOrthoFrustum();
+  active = ortho; ctl.object = ortho; ctl.target.copy(c); ctl.enableRotate = false; ctl.update();
+}
+document.querySelectorAll('#views [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// ── 4. 내보내기 ──
+let dl = null;
+const getDl = async () => { if (dl) return dl; try { const cl = window.claude || (window.parent !== window && window.parent.claude); if (cl && cl.use) dl = await cl.use('downloads'); } catch (e) { dl = null; } return dl; };
+getDl();
+function makeFiles() {
+  const fl = floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
+  const rb = C.buildRuby(fl, S.plans, slabT, o, title);
+  const dae = C.buildDae(fl, S.plans, slabT, o, title);
+  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n`;
+  return { rb, dae, readme, title };
+}
+$('cpRb').onclick = async () => {
+  try { await navigator.clipboard.writeText(makeFiles().rb); $('expMsg').textContent = 'Ruby 스크립트를 복사했습니다. .rb 파일로 저장해 불러오세요.'; }
+  catch (e) { $('expMsg').textContent = '복사가 막혔습니다. zip 받기를 이용하세요.'; }
+};
+$('dlZip').onclick = async () => {
+  const f = makeFiles(), enc = new TextEncoder();
+  const zip = C.makeZip([{ name: `${f.title}_3D매스.rb`, data: enc.encode(f.rb) }, { name: `${f.title}_3D매스.dae`, data: enc.encode(f.dae) }, { name: '읽어주세요.txt', data: enc.encode(f.readme) }]);
+  const name = `${f.title}_3D매스.zip`;
+  const d = await getDl();
+  if (d) {
+    try { await d.save({ filename: name, data: new Blob([zip]) }); $('expMsg').textContent = `${name} 저장 (${(zip.length / 1e6).toFixed(1)}MB)`; }
+    catch (e) { $('expMsg').textContent = e && e.code === 'declined' ? '저장을 취소했습니다.' : '저장하지 못했습니다: ' + (e && (e.message || e.code)); }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' })); a.download = name; a.click();
+    $('expMsg').textContent = `${name} (${(zip.length / 1e6).toFixed(1)}MB)`;
+  }
+};
+function setSample(on) {
+  S.sample = on;
+  for (const id of ['rerun', 'tmin', 'tmax', 'close', 'dry', 'blk', 'refSel']) $(id).disabled = on;
+  $('layers').querySelectorAll('select').forEach(x => x.disabled = on);
+  $('sampleNote').textContent = on ? '저장한 작업을 열었습니다(계산 결과)' : '';
+}
+async function loadSample(dIn) {
+  status('샘플 불러오는 중', true);
+  try {
+    const d = dIn && dIn.plans ? dIn : await (await fetch('./sample.json')).json();
+    S.name = d.name; S.layers = d.layers; S.cls = Object.fromEntries(d.layers.map(l => [l.name, l.cls]));
+    S.clusters = d.clusters.map(c => ({ ...c, seg: new Float32Array(0), cls: new Uint8Array(0) }));
+    S.use = new Set(S.clusters.map(c => c.id));
+    S.plans = new Map(d.plans.map(p => [p.id, p])); S.ref = d.ref; S.rows = d.rows; S.typH = d.typH || S.typH;
+    S.area = d.area || null; S.areaFile = null; S.roofHint = null; S.context = d.context || null;
+    { const rr = S.rows.find(r => r.name === '옥탑'), pp = rr && S.plans.get(rr.plan), tt = pp && (pp.titles || []).find(t => /옥탑|PH|펜트/.test(t)); S.roofNote = tt ? `옥탑: ${rr.plan} (도면 주기 "${tt}")` : ''; } $('fAreaTxt').textContent = d.area ? '면적표: ' + d.area.name + ' (샘플) · 다른 면적표를 고르려면 누르세요' : '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)'; showArea();
+    S.levels = []; S.lvSel = new Set(); addLevels({ list: d.levels, typical: d.typH });
+    if (d.bldgs && d.bldgs.length > 1) { S.multi = true; S.bldgs = d.bldgs.map(b => ({ ...b, plans: new Map(b.plans.map(p => [p.id, p])), clusters: [], use: new Set() })); S.bi = d.bi || 0; S.wbi = -1; S.SO = d.SO || null; S.bldgs[S.bi].clusters = S.clusters; }
+    else if (!dIn || !dIn.bldgs) { S.multi = false; S.bldgs = []; S.bi = -1; }
+    $('blk').innerHTML = '<option>xr-평면도 (샘플)</option>';
+    $('segInfo').textContent = '샘플: 오피스텔 평면 세트(A40-001), 단면도(A40-021), 면적표(A10-011)를 미리 계산한 결과';
+    $('baseEL').value = d.baseEL; $('slabT').value = d.slabT;
+    for (const id of ['s2', 's3', 's4', 'vbar', 'vstat', 'secbar']) $(id).hidden = false; $('empty').hidden = true;
+    renderLayers(); setSample(true);
+    $('cardInfo').textContent = `${S.clusters.length}개 자동 분리 · 샘플`;
+    renderCards(); renderRows(); renderBld(); updateScene(true);
+    $('fPlanTxt').innerHTML = '<strong>평면도가 들어 있는 DWG</strong><br><span class="hint">내 도면을 올리면 샘플 대신 그 도면으로 바뀝니다</span>';
+    const fl = floors();
+    status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · 내 DWG를 올리면 바뀝니다`);
+  } catch (e) { status('샘플을 불러오지 못했습니다'); }
+}
+// 단독 사이트: 샘플 없음(공개 저장소에 실제 프로젝트 자료를 넣지 않음)
+$('dlState').onclick = () => { const st = window.__exportState(true); if (!st) { $('expMsg').textContent = '저장할 작업이 없습니다.'; return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st)], { type: 'application/json' }));
+  a.download = (S.name || '3D매스').replace(/[\\/:*?"<>|]/g, '_') + '_3D매스.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); $('expMsg').textContent = '작업을 저장했습니다(원본 도면은 들어가지 않음).'; };
+// 저장본에 넣을 현재 결과(3D에 필요한 것만)
+window.__exportState = (full) => {
+  if (!S.plans.size || !S.rows.length) return null;
+  const R = v => Math.round(v), RP = a => a.map(q => q.map(R));
+  // 평면: 3D에 필요한 벽·바닥 + (full이면) 상부 오픈·조각 합침·그리드 등 판단에 쓴 값까지. 무거운 실 구획·조각은 뺀다
+  const slimPlan = p => { const o = full ? { ...p } : { id: p.id, box: p.box, R: p.R, shift: p.shift, titles: p.titles || [] };
+    for (const k of Object.keys(o)) if (o[k] && (ArrayBuffer.isView(o[k]) || o[k] instanceof Map || o[k] instanceof Set)) delete o[k];
+    o.walls = { rects: ((p.walls && p.walls.rects) || []).map(r => r.map(R)), cols: ((p.walls && p.walls.cols) || []).map(RP) }; o.wallsX = { rects: ((p.wallsX && p.wallsX.rects) || []).map(r => r.map(R)), cols: [] }; o.slabs = (p.slabs || []).map(RP); o.rooms = []; return o; };
+  const slimPlans = P => [...P.values()].map(slimPlan);
+  const slimArea = A => A ? { name: A.name, groups: A.groups.map(g => ({ title: g.title, lo: g.lo, hi: g.hi, plan: g.plan, outline: g.outline, pieces: [] })) } : null;
+  const st = { view: true, name: S.name, ref: S.ref, typH: S.typH, layers: [], clusters: S.clusters.map(c => ({ id: c.id, box: c.box })),
+    plans: slimPlans(S.plans), levels: S.levels, rows: S.rows, area: slimArea(S.area), baseEL: +$('baseEL').value, slabT: +$('slabT').value };
+  if (S.multi && S.bldgs.length > 1) { saveCur(); Object.assign(st, { bi: S.bi, SO: S.SO, bldgs: S.bldgs.map(b => ({ name: b.name, place: b.place, ref: b.ref, rows: b.rows, plans: b.plans ? slimPlans(b.plans) : [], area: slimArea(b.area),
+    ...(full ? { placeHow: b.placeHow, fpLocal: b.fpLocal, fpHow: b.fpHow, baseEL: b.baseEL, baseHow: b.baseHow, zOff: b.zOff, hNote: b.hNote, hSet: b.hSet, hidden: b.hidden, file: b.file ? b.file.name : undefined } : {}) })) }); }
+  if (full) Object.assign(st, { full: true, ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, context: S.context || null,
+    ctx: S.ctx || null, locAddr: S.locAddr || '', roofNote: S.roofNote || '', setRoles: S.setRoles || null, siteFileName: S.siteFile ? S.siteFile.name : (S.siteFileName || '') });
+  return st;
+};
+// 저장된 현장 열기: 계산 결과와 체크리스트에서 고친 값까지 되살린다(다시 읽기는 원본 도면을 올려야 함)
+window.__loadState = async (st, label) => {
+  await loadSample(st);
+  if (st.full) {
+    Object.assign(S, { ctx: st.ctx || null, locAddr: st.locAddr || '', ov: st.ov || null, sa: st.sa || null, north: st.north || null, siteLv: st.siteLv || null, siteBd: st.siteBd || null, context: st.context || null,
+      roofNote: st.roofNote || '', setRoles: st.setRoles || null, siteFileName: st.siteFileName || '', ovFile: null, siteFile: null, multiLoading: false });
+    if (st.comH != null) $('comH').value = st.comH;
+    if (S.multi && st.bldgs) st.bldgs.forEach((b, i) => { const t = S.bldgs[i]; if (!t) return; for (const k of ['placeHow', 'fpLocal', 'fpHow', 'baseEL', 'baseHow', 'zOff', 'hNote', 'hSet', 'hidden']) if (b[k] !== undefined) t[k] = b[k]; t.file = null; t.fileName = b.file || ''; });
+  }
+  S.saved = label || st.name || '';
+  $('sampleNote').textContent = `저장한 작업: ${S.saved} · 층 구성·층고는 바로 고칠 수 있고, 도면을 다시 읽으려면 원본 DWG를 올리세요`;
+  $('segInfo').textContent = '저장한 작업의 계산 결과(원본 도면은 저장하지 않음)';
+  $('fPlanTxt').innerHTML = '<strong>평면도가 들어 있는 DWG</strong><br><span class="hint">원본 도면을 올리면 저장본 대신 새로 읽습니다</span>';
+  $('blk').innerHTML = '<option>저장된 결과</option>'; $('cardInfo').textContent = `${S.clusters.length}개 자동 분리 · 저장본`;
+  if (S.area) $('fAreaTxt').textContent = '면적표: ' + S.area.name + ' (저장본) · 다른 면적표를 고르려면 누르세요';
+  if (S.multi) { renderBld(); lockWorkerUi(); }
+  renderChk(); updateScene(true);
+  status(`저장한 작업 ${S.saved} · ${floors().length}개 층${S.multi ? ` · ${S.bldgs.length}개 동` : ''}`);
+  return true;
+};
+if (VIEWD) {
+  // 보기 전용: 입력·내보내기 영역은 숨기고 3D와 단면만
+  document.querySelector('aside').hidden = true; document.querySelector('main').style.gridTemplateColumns = '1fr';
+  document.querySelectorAll('.cardsHead, #cards').forEach(e => e.hidden = true);
+  $('viewer').style.height = 'calc(100vh - 64px)';
+  document.querySelector('header .sub').textContent = '현장 검토 3D · 보기 전용 저장본';
+  loadSample(VIEWD).then(() => { setSample(true); $('sampleNote').textContent = ''; status(`${VIEWD.name || 'DWG'} · ${floors().length}개 층 · 보기 전용`); });
+}
+// 처음에는 비어 있는 상태. 샘플은 버튼(또는 상위 화면의 데모 보기 2)으로만 연다
+// ── 제안 장표·조감으로 보내기 (기존 도구 데이터 형식으로 변환) ──
+function toProposal() {
+  if (S.multi && S.bldgs.length > 1) return toProposalMulti();
+  return payloadB(S, null, null);
+}
+// 여러 동: 동마다 배치도 좌표(m, 전체 원점 기준)로 바꿔 따로 보냄
+function toProposalMulti() {
+  saveCur(); if (!S.SO) autoLayout();
+  const mapOf = b => { const pl = b.place || { rot: 0, tx: 0, ty: 0 }, c = Math.cos(pl.rot), s = Math.sin(pl.rot); return (x, y) => [(c * x - s * y + pl.tx - S.SO[0]) / 1000, (s * x + c * y + pl.ty - S.SO[1]) / 1000]; };
+  // 공통 그리드: 모든 동을 덮는 범위
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of S.bldgs) { const mp = mapOf(b); for (const P of groundOutline(b)) for (const q of P) { const [u, v] = mp(q[0], q[1]); x0 = Math.min(x0, u); y0 = Math.min(y0, v); x1 = Math.max(x1, u); y1 = Math.max(y1, v); } }
+  const grid = { x: [['X1', +x0.toFixed(2)], ['X2', +x1.toFixed(2)]], y: [['Y1', +y0.toFixed(2)], ['Y2', +y1.toFixed(2)]] };
+  const bldgs = S.bldgs.filter(b => b.plans && b.plans.size && b.rows && b.rows.length).map(b => ({ ...payloadB(b, mapOf(b), grid), name: b.name, how: b.place ? b.place.how : '', hNote: b.hNote || '', zOff: b.zOff || 0, baseEL: b.baseEL }));
+  if (!bldgs.length) throw new Error('층 구성이 비어 있습니다');
+  const M = P => P ? P.map(q => [+((q[0] - S.SO[0]) / 1000).toFixed(2), +((q[1] - S.SO[1]) / 1000).toFixed(2)]) : null;
+  const site = S.siteBd ? M(S.siteBd.pts) : null;
+  // 대지 안 시설·부지(배치도에서 찾은 것, 못 찾으면 설계개요 면적으로 추정한 것)
+  const items = S.sa ? S.sa.items.filter(it => it.pts).map(it => ({ name: it.name, kind: it.kind, pts: M(it.pts), area: it.area, est: !/배치도 선/.test(it.how), h: it.kind === 'annex' ? 5 : 0 })) : [];
+  for (const br of (S.sa && S.sa.bridges) || []) { if (!br.pts) continue; const lv = bridgeLevel(br); items.push({ name: `연결통로(${br.a}–${br.b})`, kind: 'bridge', pts: M(br.pts), area: br.area, est: !/배치도/.test(br.how), z0: lv.z0, h: lv.z1 }); }
+  const excluded = ((S.sa && S.sa.bridges) || []).filter(b => !b.pts).map(b => `연결통로 ${b.a}–${b.b}(${b.area}㎡) ${b.how}`);
+  const chk = [...document.querySelectorAll('#chkList li')].map(li => li.innerText.replace(/\s+/g, ' ').trim());
+  let context = null; { const c = ctxParts(); if (c && S.ctx.맞춤 && S.ctx.맞춤.수준 !== '실패') context = { src: `${S.ctx.출처 || '브이월드'} · ${S.ctx.맞춤.수준} 맞춤`, site_name: S.ctx.대지위치 || '', north_deg: (S.ctx.북쪽_deg || 0) - 90, floor_h: 3.3, site: site || [],
+    buildings: c.b.map(b => ({ n: b.이름 || '', f: parseInt(b.층수) || 0, p: M(b.xy[0]) })), parcels: c.p.map(q => ({ j: q.지번, k: q.지목, s: !!q.s, p: M(q.xy[0]) })), level: S.ctx.맞춤.수준 }; }
+  return { multi: true, notes: estNotes(), bldgs, name: S.name, meta: metaOf(), context, site, items, north: S.north, ov: S.ov, chk, siteLv: S.siteLv || null, excluded, gridAuto: true, gridNamed: false, area: null, areaNames: AREA_NAME };
+}
+function payloadB(B, mapXY, gridIn) {
+  const fl = floorsB(B); if (!fl.length) throw new Error('층 구성이 비어 있습니다');
+  const ref = B.plans.get(B.ref) || [...B.plans.values()][0];
+  const thin = (arr, gap) => { const o = []; for (const v of (arr || []).slice().sort((a, b) => a - b)) if (!o.length || v - o[o.length - 1] >= gap) o.push(v); return o; };
+  // 그리드: 기준 평면의 그리드 레이어 긴 선(없으면 슬래브 범위 양끝)
+  const named = ref.gridN && ref.gridN.x && ref.gridN.y && ref.gridN.x.length >= 2 && ref.gridN.y.length >= 2;
+  let gx = named ? ref.gridN.x.map(g => g[1]) : thin(ref.grid && ref.grid.xs, 1500), gy = named ? ref.gridN.y.map(g => g[1]) : thin(ref.grid && ref.grid.ys, 1500);
+  const allPts = []; for (const f of fl) { const p = B.plans.get(f.planId); for (const sl of p.slabs) for (const q of sl) allPts.push([q[0] + p.shift.dx, q[1] + p.shift.dy]); }
+  const bx = [Math.min(...allPts.map(q => q[0])), Math.max(...allPts.map(q => q[0]))], by = [Math.min(...allPts.map(q => q[1])), Math.max(...allPts.map(q => q[1]))];
+  const gridAuto = !named && (gx.length < 2 || gy.length < 2);
+  if (gx.length < 2) gx = [bx[0], bx[1]];
+  if (gy.length < 2) gy = [by[0], by[1]];
+  const ox = gx[0], oy = gy[0];
+  const grid = gridIn || (named ? { x: ref.gridN.x.map(g => [g[0], +((g[1] - ox) / 1000).toFixed(2)]), y: ref.gridN.y.map(g => [g[0], +((g[1] - oy) / 1000).toFixed(2)]) }
+    : { x: gx.map((v, i) => ['X' + (i + 1), +((v - ox) / 1000).toFixed(2)]), y: gy.map((v, i) => ['Y' + (i + 1), +((v - oy) / 1000).toFixed(2)]) });
+  // 층 키: B1·1F 형식, 나머지 이름(옥탑 등)은 다음 번호
+  const used = new Set(), keys = [], labels = {}; let top = 0, bot = 0;
+  fl.forEach(f => { const m = /^B(\d+)$/i.exec(f.name) || /^지하\s*(\d+)/.exec(f.name); const n = /^(\d+)\s*(F|층)?$/i.exec(f.name);
+    if (m) bot = Math.max(bot, +m[1]); if (n) top = Math.max(top, +n[1]); });
+  fl.forEach(f => {
+    let k; const m = /^B(\d+)$/i.exec(f.name) || /^지하\s*(\d+)/.exec(f.name); const n = /^(\d+)\s*(F|층)?$/i.exec(f.name);
+    if (m) k = 'B' + (+m[1]); else if (n) k = (+n[1]) + 'F'; else if (f.z < 0) k = 'B' + (++bot); else k = (++top) + 'F';
+    while (used.has(k)) k = k.startsWith('B') ? 'B' + (++bot) : (++top) + 'F';
+    used.add(k); keys.push(k); labels[k] = f.name;
+  });
+  const toM = mapXY ? (p, x, y) => { const q = mapXY(x + p.shift.dx, y + p.shift.dy); return [+q[0].toFixed(3), +q[1].toFixed(3)]; } : (p, x, y) => [+((x + p.shift.dx - ox) / 1000).toFixed(3), +((y + p.shift.dy - oy) / 1000).toFixed(3)];
+  const out = { floors: {}, levels: [], overview: {}, zmap: {} };
+  fl.forEach((f, i) => {
+    const p = B.plans.get(f.planId), k = keys[i];
+    // 벽: 사각형 → 중심선 + 두께
+    const walls = [];
+    for (const r of p.walls.rects.concat((p.wallsX && p.wallsX.rects) || [])) {
+      const P = [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
+      const L1 = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]), L2 = Math.hypot(P[2][0] - P[1][0], P[2][1] - P[1][1]);
+      const [a, b, c, d] = L1 >= L2 ? P : [P[1], P[2], P[3], P[0]];
+      const s0 = [(a[0] + d[0]) / 2, (a[1] + d[1]) / 2], s1 = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const t = Math.min(L1, L2) / 1000; if (Math.max(L1, L2) < 300) continue;
+      walls.push([...toM(p, s0[0], s0[1]), ...toM(p, s1[0], s1[1]), +t.toFixed(3), .5]);
+    }
+    // 바닥: 슬래브 다각형을 0.5m 줄 단위 사각형으로
+    const ag = f.area != null && B.area ? B.area.groups[f.area] : null;
+    const slabsMM = slabsOfB(B, f.planId, f.area);
+    const rects = []; let area = 0;
+    for (const sl of slabsMM) {
+      const poly = sl.map(q => toM(p, q[0], q[1]));
+      const ys = poly.map(q => q[1]), y0 = Math.floor(Math.min(...ys) * 2) / 2, y1 = Math.max(...ys);
+      for (let y = y0; y < y1; y += 0.5) {
+        const yc = y + 0.25, xs = [];
+        for (let j = 0; j < poly.length; j++) { const A = poly[j], B = poly[(j + 1) % poly.length]; if ((A[1] <= yc) !== (B[1] <= yc)) xs.push(A[0] + (yc - A[1]) / (B[1] - A[1]) * (B[0] - A[0])); }
+        xs.sort((u, v) => u - v);
+        for (let j = 0; j + 1 < xs.length; j += 2) { rects.push([+xs[j].toFixed(2), +y.toFixed(2), +xs[j + 1].toFixed(2), +(y + .5).toFixed(2)]); area += (xs[j + 1] - xs[j]) * .5; }
+      }
+    }
+    (out.slabs ||= {})[k] = slabsMM.map(sl => sl.map(q => toM(p, q[0], q[1])));
+    // 외곽선 중 벽이 없는 구간(유리·창): 3D 조감 외관에 사용
+    try { (out.glass ||= {})[k] = C.glassRuns(p, slabsMM).map(r => [...toM(p, r[0], r[1]), ...toM(p, r[2], r[3])]); } catch (e) { }
+    // 실: 이름 라벨 + 용도 색 채움
+    const rooms = [], fills = [];
+    if (ag) {
+      // 면적표 구획: 설계사무소가 그린 컬러링 해치를 그대로 (구멍은 짝홀 규칙)
+      ag.pieces.forEach((pc, j) => {
+        const code = 'a' + j, loops = pc.loops.map(l => l.map(q => toM(p, q[0], q[1])));
+        const rr = [], ys = loops.flat().map(q => q[1]), y0 = Math.floor(Math.min(...ys) * 4) / 4, y1 = Math.max(...ys);
+        for (let y = y0; y < y1; y += 0.25) {
+          const yc = y + 0.125, xs = [];
+          for (const l of loops) for (let t = 0; t < l.length; t++) { const A = l[t], B = l[(t + 1) % l.length]; if ((A[1] <= yc) !== (B[1] <= yc)) xs.push(A[0] + (yc - A[1]) / (B[1] - A[1]) * (B[0] - A[0])); }
+          xs.sort((u, v) => u - v);
+          for (let t = 0; t + 1 < xs.length; t += 2) if (xs[t + 1] - xs[t] > 0.05) rr.push([+xs[t].toFixed(2), +y.toFixed(2), +xs[t + 1].toFixed(2), +(y + .25).toFixed(2)]);
+        }
+        fills.push({ code, g: pc.code, rects: rr, poly: loops.length === 1 ? loops[0] : null, loops: loops.length > 1 ? loops : null, area: pc.a });
+        const seen = [];
+        for (const n of pc.names) { if (seen.some(q => q.t === n.t && Math.hypot(q.x - n.x, q.y - n.y) < 3000)) continue; seen.push(n); const c = toM(p, n.x, n.y); rooms.push({ code, name: n.t, ch: null, x: c[0], y: c[1] + 0.3, label: true }); }
+      });
+    } else {
+      // 면적표 없음: 바닥은 한 가지 색으로
+      const sl = slabsMM.map(q => q.map(v => toM(p, v[0], v[1])));
+      fills.push({ code: 'floor', g: 'B', rects: rects.slice(), poly: sl.length === 1 ? sl[0] : null, loops: sl.length > 1 ? sl : null });
+    }
+    if (!ag) (p.rooms || []).forEach((r, j) => {
+      const code = 'r' + j;
+      // 면적표가 없으면 색 추측은 하지 않고 확실한 코어(계단·EV)만 칠한다
+      if (r.g === 'C') fills.push({ code, g: r.g, rects: r.rects.map(q => { const a = toM(p, q[0], q[1]), b = toM(p, q[2], q[3]); return [a[0], a[1], b[0], b[1]]; }), poly: r.poly ? r.poly.map(q => toM(p, q[0], q[1])) : null });
+      if (r.g === 'C' && r.name && !r.dense) { const c = toM(p, r.lx, r.ly); rooms.push({ code, name: r.name, ch: null, x: c[0], y: c[1], label: true }); }
+    });
+    out.floors[k] = { page: `DWG ${B.name || S.name} · 평면 ${f.planId}`, grid, scale: 'DWG 좌표(mm) 그대로', walls, rooms, fills, fp: { rects, area, src: ag ? '면적표 구획 합' : null } };
+    out.zmap[k] = +(f.z / 1000).toFixed(3);
+    out.levels.push({ name: f.name, h: +(f.z / 1000).toFixed(3) });
+  });
+  const last = fl[fl.length - 1];
+  out.levels.push({ name: '지붕', h: +((last.z + last.h) / 1000).toFixed(3) });
+  out.levels.sort((a, b) => a.h - b.h);
+  const planOf = {}; fl.forEach((f, i) => { planOf[keys[i]] = f.planId + '_' + Math.round(f.h); });
+  // 같은 평면이라도 면적표 층 묶음이 다르면 장표를 따로
+  fl.forEach((f, i) => { if (f.area != null) planOf[keys[i]] += '_a' + f.area; });
+  return { notes: estNotes(), r: out, labels, planOf, gridAuto: gridIn ? true : gridAuto, gridNamed: gridIn ? false : named, name: S.name, meta: metaOf(), context: S.context || null, area: B.area ? B.area.name : null, areaNames: AREA_NAME };
+}
+const PARENT = window.parent !== window ? window.parent : null;
+if (PARENT && typeof PARENT.JXfromDWG === 'function') $('propBox').hidden = false;
+$('toPropTop').onclick = () => $('toProp').click();
+$('projName').onchange = () => { const v = $('projName').value.trim(); if (!v) return; S.name = v; try { if (PARENT && PARENT.__renameProject) PARENT.__renameProject(v); } catch (e) { } };
+// 표제란 정보: 바꾸면 장표에 바로 반영
+const metaOf = () => ({ client: $('mClient').value.trim(), designer: $('mDesigner').value.trim(), date: $('mDate').value.trim() });
+['mClient', 'mDesigner', 'mDate'].forEach(id => $(id).onchange = () => { S.meta = metaOf(); try { if (PARENT && PARENT.__setProjectMeta) PARENT.__setProjectMeta(S.meta); } catch (e) { } });
+$('toProp').onclick = () => {
+  try { const x = toProposal(); PARENT.JXfromDWG(x); $('expMsg').textContent = '제안 장표·조감 탭으로 보냈습니다.'; }
+  catch (e) { $('expMsg').textContent = '보내지 못했습니다: ' + (e.message || e); }
+};
+window.__openDwg = f => { singleMode(); S.areaFile = null; S.setLevel = S.setArea = false; openFile(f, 'plan'); };
+
+
+// ── 도면 체크리스트: 큰 것부터, 설계개요 숫자와 대조해 ✓/⚠/✕ ──
+const f0 = v => v == null ? '—' : Math.round(v).toLocaleString(), f2 = v => v == null ? '—' : (+v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const ovB = name => S.ov && (S.ov.bldgs || []).find(b => b.name.replace(/\s/g, '') === String(name).replace(/\s/g, ''));
+const aboveRows = B => (B.rows || []).filter(r => !/^B\d|지하|옥탑|PH|지붕/i.test(r.name));
+// 설계개요 최고높이로 층고 정하기(단면도가 없을 때): 층수가 가장 많은 동에 최고높이 ÷ 층수, 나머지는 기본값(모두 '가정')
+function applyOvHeights(force) {
+  // 단면도가 없으면 모든 동 지상층에 같은 층고(가정): 연결통로로 이어진 동의 층 레벨이 어긋나지 않게
+  if (!S.multi) return; saveCur();
+  const h = Math.max(2, +$('comH').value || S.typH);
+  for (const b of S.bldgs) { const rows = aboveRows(b); if (!rows.length || (b.hSet && !force)) continue; rows.forEach(r => { r.h = h; }); b.hNote = `공통 층고 ${h}m (가정 · 단면도 없음)`; b.hSet = true; }
+  if (S.bi >= 0) S.rows = S.bldgs[S.bi].rows;
+  renderRows(); updateScene(); renderBld();
+}
+$('comH').onchange = () => applyOvHeights(true);
+// 연결통로 높이(단면도 없음 → 추정): 두 동이 모두 2층 이상이면 2층 레벨, 아니면 1층 레벨
+function bridgeLevel(br) {
+  const fb = n => { const b = S.bldgs.find(x => x.name === n); if (!b) return null; const B = S.bldgs.indexOf(b) === S.bi ? S : b; return B.plans && B.plans.size ? floorsB(B).filter(f => !/^B\d|지하/i.test(f.name)) : null; };
+  const A = fb(br.a), B = fb(br.b); if (!A || !B || !A.length || !B.length) return { z0: 0, z1: 4.5, txt: '1층 레벨' };
+  const k = A.length >= 2 && B.length >= 2 ? 1 : 0, f = A[k];
+  return { z0: f.z / 1000, z1: (f.z + f.h) / 1000, txt: `${k + 1}층 레벨` };
+}
+// 동별 벽·외피 요약: 근거 없는 외곽 구간은 같은 동에서 확인된 재료(벽이 많으면 벽, 유리가 많으면 유리)로 추정
+function facadeStats() {
+  const BS = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => [i === S.bi ? S : b, b.name]) : [[S, S.name || '평면']], out = [];
+  for (const [B, name] of BS) { if (!B.plans || !B.plans.size || !B.rows) continue;
+    const ids = [...new Set(B.rows.map(r => r.plan).filter(id => B.plans.has(id)))]; let sw = 0, xw = 0, ev = false; const L = { solid: 0, glass: 0, blank: 0 };
+    for (const id of ids) { const p = B.plans.get(id); sw += p.walls.rects.length; xw += ((p.wallsX && p.wallsX.rects) || []).length; if (Array.isArray(p.openPts)) ev = true;
+      try { const fr = C.facadeRuns(p, slabsOfB(B, id)); for (const k in L) L[k] += fr.len[k]; } catch (e) { } }
+    const T = L.solid + L.glass + L.blank || 1, pc = v => Math.round(v / T * 100);
+    out.push({ name, sw, xw, ev, solid: pc(L.solid), glass: pc(L.glass), blank: pc(L.blank), infer: L.glass > L.solid ? 'glass' : 'solid' }); }
+  return out;
+}
+// 자료가 없어 추정한 것들의 비고(장표 주기로 보냄)
+function estNotes() {
+  const N = [], R = S.setRoles || [], has = r => R.some(x => x.r === r);
+  if (!has('level') && !(S.levels && S.levels.length && !S.multi)) N.push(`단면도 미제공 — 층고·높이는 가정값(층고 ${(+$('comH').value || S.typH)}m)`);
+  const F = facadeStats().filter(f => f.blank > 0);
+  if (F.length) N.push(`${has('elev') || has('fin') ? '입면도·마감도면 미반영' : '입면도·마감도면 미제공'} — 외피 일부는 평면도로 추정(${F.map(f => `${f.name} ${f.blank}% ${f.infer === 'glass' ? '유리' : '벽'}`).join(', ')})`);
+  return N;
+}
+function renderChk() {
+  const has = !!(S.ov || S.ovFile || (S.setRoles && S.setRoles.length) || S.multi);
+  $('sChk').hidden = !has; if (!has) return;
+  const I = { ok: '<span style="color:#1f9d6a">✓</span>', warn: '<span style="color:#c77700">⚠</span>', bad: '<span style="color:#d2462f">✕</span>', wait: '<span style="color:var(--mut)">○</span>' };
+  const items = [];
+  // 1 도면 구성
+  { const R = S.setRoles || [], n = r => R.filter(x => x.r === r).length;
+    const miss = [!n('ov') && '설계개요', !n('site') && '배치도', !n('plan') && '평면도', !n('level') && '단면도'].filter(Boolean);
+    items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? ' (외피 재료 확정용 자료 — 읽기는 다음 단계, 지금은 평면도로 추정)' : '') + (miss.includes('단면도') ? ' → 층고·높이는 가정값' : '')]); }
+  // 2 규모 기준값
+  if (S.ov) { const o = S.ov; items.push(['ok', `규모 기준값 (설계개요 ${o.sheet || ''})`, `대지 ${f2(o.site)}㎡ · 건축 ${f2(o.bldgArea)}㎡ · 연면적 ${f2(o.gfa)}㎡ · 건폐율 ${o.bcr ?? '—'}% · 용적률 ${o.far ?? '—'}% · ${o.floors ? o.floors.text : ''} · 높이 ${o.height ?? '—'}m · 동 ${(o.bldgs || []).filter(b => b.kind === 'main').length}개 + 부속 ${(o.bldgs || []).filter(b => b.kind === 'annex').length}개` + (o.sheets && o.sheets.length > 1 ? ` (개요 ${o.sheets.length}장 중 ${o.sheet} 사용)` : '')]); }
+  else items.push([S.ovFile ? 'wait' : 'bad', '규모 기준값', S.ovFile ? '설계개요 읽는 중' : '설계개요가 없어 숫자 대조를 할 수 없습니다']);
+  // 3 대지
+  if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '')]); }
+  else items.push([S.siteFile ? (S.multiLoading ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음']);
+  // 부지 레벨(평탄 여부·동별 바닥 레벨)
+  if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0);
+    const bl = S.bldgs.map(b => `${b.name} ${b.baseEL != null ? '바닥 ' + b.baseEL + (b.zOff ? ` (부지보다 ${b.zOff > 0 ? '+' : ''}${b.zOff}m)` : '') : '바닥 표기 없음(부지 레벨 가정)'}`).join(' · ');
+    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? '거의 평탄(출입구·경사로 등 국부 단차)' : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (bl ? ' / ' + bl : '')]); }
+  else if (S.sa) items.push(['warn', '부지 레벨', '배치도에서 레벨 표기(F.H.·FL·EL)를 찾지 못함 → 평탄 부지로 가정']);
+  // 4 대지 안 구성
+  if (S.sa) { const it = S.sa.items || [], an = it.filter(x => x.kind === 'annex'), rs = it.filter(x => x.kind === 'reserve'), pk = (S.sa.parking || []).reduce((t, p) => t + (p.n || 0), 0);
+    const est = an.filter(x => !/배치도 선/.test(x.how));
+    const br = S.sa.bridges || [];
+    const brT = br.length ? ' · 연결통로 ' + br.map(b => `${b.a}–${b.b} ${b.area}㎡ ${b.pts ? (/배치도/.test(b.how) ? '(배치도 선, ' : '(추정, ') + bridgeLevel(b).txt + ')' : '(' + b.how + ')'}`).join(', ') : '';
+    items.push([est.length || an.some(x => !x.pts) || br.some(b => !/배치도/.test(b.how)) ? 'warn' : 'ok', '대지 안 구성', `부속시설 ${an.length}곳(${an.map(x => x.name + (/배치도 선/.test(x.how) ? '' : x.pts ? ' 추정' : ' 못 찾음')).join(', ')}) · 부지 ${rs.map(x => x.name + (x.area ? ' ' + f0(x.area) + '㎡' : '')).join(', ') || '없음'} · 주차 ${pk}대` + brT + (est.length ? ' · 부속시설 추정은 설계개요 면적 크기로 이름 위치에 둠' : '')]); }
+  // 5 동 위치·외곽, 6 층수, 7 높이
+  if (S.multi && S.bldgs.length) {
+    const pl = S.bldgs.map(b => { const a = groundOutline(b).reduce((t, P) => t + Math.abs(polyArea(P)), 0) / 1e6, o = ovB(b.name), t = o && (o.fp || o.floors['1F']);
+      return { b, a, t, ok: b.place && b.place.ok, d: t ? (a - t) / t : null }; });
+    const bad = pl.filter(x => !x.ok), off = pl.filter(x => x.d != null && Math.abs(x.d) > 0.08);
+    items.push([bad.length ? 'bad' : off.length ? 'warn' : 'ok', '동 위치·1층 외곽', pl.map(x => `${x.b.name} ${x.ok ? (x.b.place.how || '') : '배치도 위치 못 찾음'} · 1층 ${f0(x.a)}㎡${x.t ? ` (개요 ${f0(x.t)}㎡, ${(x.d * 100).toFixed(0)}%)` : ''}`).join(' / ')]);
+    const fl = S.bldgs.map(b => { const o = ovB(b.name), want = o ? Object.keys(o.floors).filter(k => /^\d+F$/.test(k)).sort((p, q) => parseInt(p) - parseInt(q)) : null, have = aboveRows(b).map(r => r.name.replace(/층$/, 'F'));
+      const miss = want ? want.filter(k => !have.includes(k)) : []; return { b, want, have, miss, o }; });
+    const voids = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b; return (B.rows || []).filter(r => B.plans && B.plans.get(r.plan) && B.plans.get(r.plan).void).map(r => `${b.name} ${r.name.replace('F', '층')}`); }).flat();
+    items.push([fl.some(x => x.miss.length) ? 'warn' : fl.every(x => x.want) ? 'ok' : 'warn', '동별 층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''), fl.map(x => `${x.b.name} ${x.have.length}개 층` + (x.want ? (x.miss.length ? ` · 개요에 있는 ${x.miss.map(k => k.replace('F', '층') + '(' + f0(x.o.floors[k]) + '㎡)').join(', ')} 평면을 못 찾음` : ' ✓') : ' · 개요에 없음')).join(' / ') + (fl.some(x => x.miss.length) ? ' → 동을 눌러 평면 카드에서 [층으로 추가]' : '')]);
+    const tops = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b, f = B.plans && B.plans.size ? floorsB(B) : []; const top = f.length ? (f[f.length - 1].z + f[f.length - 1].h) / 1000 : 0; return { b, top }; });
+    const mx = Math.max(...tops.map(t => t.top)), nmax = Math.max(...S.bldgs.map(b => aboveRows(b).length));
+    const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
+    items.push([S.ov && S.ov.height ? (Math.abs(mx - S.ov.height) < 0.5 ? 'warn' : 'bad') : 'warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '') + ' · 단면도가 없어 모두 가정값' + (sug && Math.abs(mx - S.ov.height) >= 0.5 ? ` → 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정)` : '')]);
+  }
+  { const F = facadeStats(); if (F.length) { const anyBlank = F.some(f => f.blank > 15), anyEv = F.some(f => f.ev);
+    items.push([anyBlank ? 'warn' : 'ok', '벽·외피', F.map(f => `${f.name}: 구조벽 ${f.sw} · 내벽·판넬 ${f.xw} · 외피 벽 ${f.solid}% / 유리 ${f.glass}%` + (f.blank ? ` / 근거 없음 ${f.blank}% → ${f.infer === 'glass' ? '유리' : '벽'}로 추정` : '')).join(' / ')
+      + (anyEv ? ' · 유리는 창호(CW·창) 선이 있는 외곽만' : ' · 창호 근거 없는 저장본 → 벽 없는 외곽을 유리로 봄') + (anyBlank ? ' · 입면도·마감도면이 있으면 확정할 수 있음' : '')]); } }
+  if (S.north) items.push(['ok', '방위', `배치도 방위 기호(${S.north.src}) · 북쪽 = 도면 ${Math.round(S.north.deg)}° 방향`]);
+  { const C = S.ctx, A = S.locAddr || (S.ov && S.ov.addr) || '';
+    if (C) { const m = C.맞춤 || {}; items.push([m.수준 === '정확' ? 'ok' : m.수준 === '대략' ? 'warn' : 'bad', '위치·주변', `${C.대지위치 || A} · ${m.수준 || ''}: ${m.설명 || ''} · 주변 건물 ${ctxCount().b}동 · 필지 ${ctxCount().p}개${m.수준 === '정확' && (C['대지_필지(추정)'] || []).length ? ` · 대지 필지 ${C['대지_필지(추정)'].length}개 확인` : ''}`]); }
+    else if (S.sa && S.sa.lot && PARENT && PARENT.siteContext) items.push([S.locBusy ? 'wait' : 'warn', '위치·주변', S.locBusy ? '브이월드에서 주변을 불러오는 중' : (A ? `대지위치 ${A} · [주변 불러오기]를 누르면 주변 건물·필지를 맞춰 올립니다` : '설계개요에서 대지위치를 찾지 못함 · 아래 칸에 지번을 넣으세요')]);
+    $('locBox').hidden = !(S.sa && S.sa.lot) || !(PARENT && PARENT.siteContext); if (!$('locBox').hidden && !$('locAddr').value && A) $('locAddr').value = A; }
+  $('chkList').innerHTML = items.map(([st, t, d], i) => `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${I[st]} <b>${i + 1}. ${esc(t)}</b><div class="hint" style="margin-left:18px">${esc(d)}</div></li>`).join('');
+}
+
+// ── 위치·주변: 대지위치 + 배치도 대지 경계 → 주변 건물·필지(도면 좌표). jeonin-site 커넥터로 부른다(분석은 만들지 않음)
+const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+const cen = P => [P.reduce((a, q) => a + q[0], 0) / P.length, P.reduce((a, q) => a + q[1], 0) / P.length];
+function ctxParts() {   // 대지 안 기존 건물(철거 대상)은 빼고, 대지 안 필지는 본건으로
+  const C = S.ctx, L = S.sa && S.sa.lot ? S.sa.lot.pts : null; if (!C) return null;
+  const inL = r => L && r && r.length > 2 && inPoly(...cen(r), L);
+  return { b: (C.주변건물 || []).filter(b => b.xy && b.xy[0] && !inL(b.xy[0])), p: (C.주변필지 || []).filter(q => q.xy && q.xy[0]).map(q => ({ ...q, s: q.본건 || inL(q.xy[0]) })) };
+}
+const ctxCount = () => { const c = ctxParts(); return c ? { b: c.b.length, p: c.p.length } : { b: 0, p: 0 }; };
+$('locGo').onclick = async () => {
+  const addr = $('locAddr').value.trim(); if (!addr) { $('locMsg').textContent = '대지위치(지번)를 넣어 주세요.'; return; }
+  if (!S.sa || !S.sa.lot) { $('locMsg').textContent = '배치도에서 대지 경계를 먼저 찾아야 맞출 수 있습니다.'; return; }
+  if (!PARENT || !PARENT.siteContext) { $('locMsg').textContent = '이 화면에서는 주변을 불러올 수 없습니다(메이커 안에서 여세요).'; return; }
+  S.locAddr = addr; S.locBusy = true; $('locGo').disabled = true; $('locMsg').textContent = '브이월드에서 주변을 불러와 배치도에 맞추는 중…'; renderChk();
+  try {
+    const r = await PARENT.siteContext(addr, { 경계: S.sa.lot.pts, 단위: 'mm', 북쪽_deg: S.north ? S.north.deg : null, 반경: 300 });
+    S.ctx = r; const c = ctxCount();
+    $('locMsg').textContent = `${r.맞춤.수준}: 주변 건물 ${c.b}동 · 필지 ${c.p}개를 올렸습니다. [도면 장표·3D 조감으로 보내기]를 누르면 조감에 반영됩니다.`;
+    status(`주변 ${r.맞춤.수준} 맞춤 · 건물 ${c.b}동`); updateScene();
+  } catch (e) { $('locMsg').textContent = e.message || String(e); }
+  finally { S.locBusy = false; $('locGo').disabled = false; renderChk(); }
+};
+
+// ── 여러 동 함께 세우기 ──
+// 동 하나 = 평면도 파일 하나. 지금 고치는 동은 S의 작업 칸(plans·rows 등)을 쓰고, 나머지는 S.bldgs에 보관
+const bNameOf = n => { const t = n.normalize('NFC').replace(/\.(dwg|dxf)$/i, ''); const m = t.match(/([가-힣A-Za-z0-9]+동)(?![가-힣])/); return m ? m[1] : t.replace(/^\d+[_\s-]*/, '').replace(/[_\s-]*평면도?.*$/, '') || t; };
+function saveCur() { if (S.bi < 0 || !S.bldgs[S.bi]) return; Object.assign(S.bldgs[S.bi], { plans: S.plans, ref: S.ref, rows: S.rows, clusters: S.clusters, use: S.use, area: S.area, layers: S.layers, cls: S.cls }); }
+function lockWorkerUi() {
+  const other = S.multi && S.bi !== S.wbi;
+  for (const id of ['rerun', 'blk', 'refSel', 'tmin', 'tmax', 'close', 'dry']) $(id).disabled = other || S.sample;
+  $('layers').querySelectorAll('select').forEach(x => x.disabled = other || S.sample);
+  $('bldLock').textContent = other ? '이 동의 인식 설정(블록·레이어·벽 두께)을 바꾸려면 다시 읽어야 합니다. 층 구성 표는 바로 고칠 수 있습니다.' : '';
+  $('bldReload').hidden = !other || !S.bldgs[S.bi] || !S.bldgs[S.bi].file;
+}
+function selectB(i) {
+  if (!S.multi || i === S.bi || !S.bldgs[i]) return;
+  saveCur(); const b = S.bldgs[i]; S.bi = i;
+  S.plans = b.plans; S.ref = b.ref; S.rows = b.rows; S.clusters = b.clusters || []; S.use = b.use || new Set(); S.area = b.area || null; S.layers = b.layers || []; S.cls = b.cls || {};
+  renderLayers(); renderCards(); renderRows(); renderBld(); lockWorkerUi(); updateScene();
+  status(`${b.name} · ${floors().length}개 층 · 층 구성 표를 고치면 3D에 바로 반영됩니다`);
+}
+$('bldReload').onclick = () => { const b = S.bldgs[S.bi]; if (!b || !b.file) return; S.reloadOne = true; S.wbi = S.bi; S.rows = []; resetWorker(); openFile(b.file, 'plan'); lockWorkerUi(); };
+function singleMode() { if (!S.multi) return; S.multi = false; S.bldgs = []; S.bi = -1; S.wbi = -1; S.SO = null; renderBld(); lockWorkerUi(); }
+function nextB(i) {
+  S.bi = i; S.wbi = i; const b = S.bldgs[i];
+  S.rows = []; S.plans = new Map(); S.clusters = []; S.area = null;
+  status(`동 ${i + 1}/${S.bldgs.length} · ${b.name} 읽는 중`, true);
+  openFile(b.file, 'plan');
+  renderBld();
+}
+// 평면 주기(1층 평면도·지붕 평면도 등)로 층 구성: 지붕 평면과 제목 없는 작은 부분 평면은 뺌
+function rowsFromTitles() {
+  const items = []; let maxA = 0;
+  for (const c of S.clusters) { const p = S.plans.get(c.id); if (!p) continue; const a = p.slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0); maxA = Math.max(maxA, a); items.push({ id: c.id, p, a }); }
+  const rows = [];
+  for (const it of items) {
+    const t = (it.p.titles || []).join(' '), m = t.match(/(지하\s*)?(\d+)\s*층/);
+    if (!m) continue;
+    const n = +m[2], name = m[1] ? 'B' + n : n + 'F', ord = m[1] ? -n : n;
+    const o = rows.find(r => r.name === name); if (o) { o.parts.push(it.id); o.a += it.a; continue; }
+    rows.push({ name, ord, plan: it.id, a: it.a, parts: [it.id] });
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => a.ord - b.ord);
+  // 같은 층 제목의 조각들은 하나의 평면으로 합침(각 조각의 정렬 이동을 미리 적용)
+  for (const r of rows) if (r.parts.length > 1) {
+    const ps = r.parts.map(id => S.plans.get(id)), sh = (p, P) => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]);
+    const id = r.parts.join('+'), m = { id, titles: ps[0].titles, void: ps.some(p => p.void), parts: r.parts, R: ps[0].R, grid: ps[0].grid, gridN: ps[0].gridN, rooms: [], shift: { dx: 0, dy: 0, how: '조각 합침' },
+      box: { x0: Math.min(...ps.map(p => p.box.x0 + p.shift.dx)), y0: Math.min(...ps.map(p => p.box.y0 + p.shift.dy)), x1: Math.max(...ps.map(p => p.box.x1 + p.shift.dx)), y1: Math.max(...ps.map(p => p.box.y1 + p.shift.dy)) },
+      walls: { rects: ps.flatMap(p => p.walls.rects.map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: ps.flatMap(p => (p.walls.cols || []).map(P => sh(p, P))) },
+      wallsX: { rects: ps.flatMap(p => ((p.wallsX && p.wallsX.rects) || []).map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: [] },
+      openPts: ps.every(p => Array.isArray(p.openPts)) ? ps.flatMap(p => p.openPts.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx))) : undefined,
+      slabs: ps.flatMap(p => p.slabs.map(P => sh(p, P))) };
+    S.plans.set(id, m); r.plan = id;
+  }
+  return rows.map(r => ({ name: r.name, plan: r.plan, rep: 1, h: S.typH }));
+}
+// 1층(지상 첫 층) 외곽: 동 자체 좌표(정렬 이동 포함, mm)
+function groundOutline(B) {
+  const fl = floorsB(B), g = fl.find(f => f.z >= -1) || fl[0]; if (!g) return [];
+  const p = B.plans.get(g.planId);
+  return slabsOfB(B, g.planId, g.area).map(P => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]));
+}
+function finishMulti() {
+  S.multiLoading = false; renderChk(); progSet('walls', 'done', `${S.bldgs.length}개 동`);
+  $('sB').hidden = false;
+  if (S.siteFile) {
+    status(`배치도 ${S.siteFile.name}에서 동 위치를 찾는 중`, true);
+    S.siteFile.arrayBuffer().then(buf => worker.postMessage({ type: 'site', buf, name: S.siteFile.name, ov: S.ov, bldgs: S.bldgs.map(b => ({ name: b.name, polys: groundOutline(b) })) }, [buf]));
+  } else { autoLayout(); status(`${S.bldgs.length}개 동을 읽었습니다 · 배치도가 없어 옆으로 나란히 세웠습니다`); }
+  renderBld(); lockWorkerUi(); updateScene(true); topSend();
+}
+function onSite(m) {
+  m.res.forEach((r, i) => { const b = S.bldgs[i]; if (!b) return; b.place = r.label ? { rot: r.rot, tx: r.tx, ty: r.ty, ok: r.ok, how: r.how, score: r.score } : null; b.placeHow = r.how; });
+  S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
+  S.siteBd = S.sa && S.sa.lot ? { pts: S.sa.lot.pts } : null;
+  for (const b of S.bldgs) {
+    b.fpLocal = null; const f = S.sa && (S.sa.bldgFp || []).find(x => x.name.replace(/\s/g, '') === b.name.replace(/\s/g, ''));
+    if (!f || !f.pts || !f.target || Math.abs(f.area - f.target) / f.target > 0.03 || !b.place) continue;
+    const c = Math.cos(-b.place.rot), s = Math.sin(-b.place.rot);
+    b.fpLocal = f.pts.map(q => { const x = q[0] - b.place.tx, y = q[1] - b.place.ty; return [c * x - s * y, s * x + c * y]; }); b.fpHow = `배치도 외곽선(${Math.round(f.area).toLocaleString()}㎡, 개요 ${Math.round(f.target).toLocaleString()}㎡)`;
+  }
+  // 부지 레벨: 대지 안 레벨 표기 → 기준(중앙값)·범위, 동 외곽 안 표기 → 그 동 바닥 레벨
+  const L = S.sa ? (S.sa.levels || []) : [], inL = L.filter(l => l.inLot);
+  const vals = (inL.filter(l => l.k === 'FH').length ? inL.filter(l => l.k === 'FH') : inL).map(l => l.v).filter(v => v > 1 && v < 2000).sort((a, b) => a - b);
+  // 가장 많이 나오는 값(0.05m 안)을 부지 기준으로, 나머지는 국부 단차로
+  let mode = null, mc = 0; for (const v of vals) { const c = vals.filter(u => Math.abs(u - v) <= 0.05).length; if (c > mc) { mc = c; mode = v; } }
+  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨' } : null;
+  const inPo = (q, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  for (const b of S.bldgs) {
+    b.baseEL = null; b.zOff = 0; if (!b.place || !S.siteLv) continue;
+    const c = Math.cos(b.place.rot), s = Math.sin(b.place.rot), G = groundOutline(b).map(P => P.map(q => [c * q[0] - s * q[1] + b.place.tx, s * q[0] + c * q[1] + b.place.ty]));
+    const own = L.filter(l => G.some(P => inPo([l.x, l.y], P)) && l.v > 1 && l.v < 2000), fl = own.filter(l => l.k === 'FL'), pick = (fl.length ? fl : own).map(l => l.v).sort((a, b) => a - b);
+    if (pick.length) { b.baseEL = pick[0]; b.baseHow = `동 안 표기 ${(fl.length ? fl : own)[0].t}`; b.zOff = Math.round((b.baseEL - S.siteLv.ref) * 100) / 100; }
+    else b.baseHow = `동 안 레벨 표기 없음 → 부지 ${S.siteLv.kind} ${S.siteLv.ref} 가정`;
+  }
+  if (S.bi >= 0) geoCache.clear();
+  applyOvHeights();
+  autoLayout();
+  const ok = S.bldgs.filter(b => b.place && b.place.ok).length;
+  status(`배치도에서 ${S.bldgs.length}개 동 중 ${ok}개 위치를 맞췄습니다` + (ok < S.bldgs.length ? ' · 못 맞춘 동은 동 목록에 표시' : ''));
+  renderBld(); renderChk(); updateScene(true);
+}
+// 위치를 못 찾은 동은 맞춘 동들 오른쪽에 나란히
+function autoLayout() {
+  S.SO = null; let maxX = null, y0 = 0;
+  const bb = (b, pl) => { const P = groundOutline(b).flat(); if (!P.length) return null; const c = Math.cos(pl.rot), s = Math.sin(pl.rot); const xs = P.map(q => c * q[0] - s * q[1] + pl.tx), ys = P.map(q => s * q[0] + c * q[1] + pl.ty); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  for (const b of S.bldgs) if (b.place) { const r = bb(b, b.place); if (r) { maxX = maxX == null ? r[2] : Math.max(maxX, r[2]); y0 = r[1]; } }
+  for (const b of S.bldgs) if (!b.place) {
+    const r0 = bb(b, { rot: 0, tx: 0, ty: 0 }); if (!r0) continue;
+    const x = maxX == null ? 0 : maxX + 20000;
+    b.place = { rot: 0, tx: x - r0[0], ty: y0 - r0[1], ok: false, how: b.placeHow || '배치도 없음 · 옆으로 나란히' };
+    maxX = x + (r0[2] - r0[0]);
+  }
+  // 전체 원점: 모든 동 1층 외곽의 왼쪽 아래
+  let mx = Infinity, my = Infinity; for (const b of S.bldgs) { const r = b.place && bb(b, b.place); if (r) { mx = Math.min(mx, r[0]); my = Math.min(my, r[1]); } }
+  S.SO = isFinite(mx) ? [mx, my] : [0, 0];
+}
+function placeGroup(g, B, bi) {
+  const b = S.bldgs[bi], pl = b && b.place; if (!pl || !S.SO) return;
+  const o = originB(B), c = Math.cos(pl.rot), s = Math.sin(pl.rot);
+  g.rotation.z = pl.rot; g.position.set((c * o[0] - s * o[1] + pl.tx - S.SO[0]) / 1000, (s * o[0] + c * o[1] + pl.ty - S.SO[1]) / 1000, 0);
+}
+function renderBld() {
+  $('sB').hidden = !S.multi;
+  if (!S.multi) return;
+  $('bldTabs').innerHTML = S.bldgs.map((b, i) => {
+    const B = i === S.bi ? S : b, nf = B.plans && B.plans.size ? floorsB(B).length : 0;
+    const st = !b.plans ? '읽기 전' : b.place && b.place.ok ? '배치도 위치' : b.place ? '대략 위치' : '';
+    return `<button data-b="${i}" class="${i === S.bi ? 'pri' : ''}" ${b.plans || i === S.bi ? '' : 'disabled'}>${esc(b.name)} <span style="font-weight:400;opacity:.8">${nf ? nf + '개 층' : ''}${st ? ' · ' + st : ''}</span></button>`;
+  }).join('');
+  $('bldTabs').querySelectorAll('[data-b]').forEach(el => el.onclick = () => selectB(+el.dataset.b));
+  const b = S.bldgs[S.bi];
+  $('bldInfo').textContent = b ? `${b.name}: ${b.file ? b.file.name : ''}${b.place ? ' · ' + b.place.how + (b.place.ok ? ` · 회전 ${(b.place.rot * 180 / Math.PI).toFixed(0)}°` : '') : ''}${b.hNote ? ' · 높이: ' + b.hNote : ''}${b.baseHow ? ' · 바닥 레벨: ' + b.baseHow : ''}${b.fpHow ? ' · 매스 외곽: ' + b.fpHow : ' · 매스 외곽: 평면 외곽(작은 요철 생략)'}` : '';
+}
+function startMulti(plans, site, keepWorker) {
+  if (!keepWorker) resetWorker();
+  S.multi = true; S.multiLoading = true; S.reloadOne = false; S.siteFile = site || null; S.siteBd = null; S.SO = null;
+  S.bldgs = plans.map(f => ({ name: bNameOf(f.name), file: f, place: null }));
+  S.areaFile = null; S.levels = []; S.setLevel = false; S.setArea = false; S.typH = 4.5;
+  const pn = $('projName').value.trim(); S.name = pn || '여러 동 배치';
+  $('fAreaTxt').textContent = '면적표 DWG 추가 (여러 동일 때는 아직 쓰지 않음)'; $('fLevelTxt').textContent = '단면도 DWG 추가 (여러 동일 때는 아직 쓰지 않음 · 층고는 표에서)';
+  nextB(0);
+}
+// 폴더째 받은 DWG: 파일 이름으로 평면도·단면도·면적표를 나눈다
+const ROLE_NAME = { plan: '평면도', level: '단면도', area: '면적표', site: '배치도', ov: '설계개요', elev: '입면도', fin: '마감도면', skip: '사용 안 함' };
+// 파일 이름 점수: 평면·단면·면적 단어가 있으면 높게, 세대(UNIT)·대지·상세 등 건물 전체가 아닌 도면이면 낮게
+const NOT_BLDG = /UNIT|유닛|세대|상세|확대|부분|대지|지반|배치|동선|장애인|주차|색채|마감|구적|높이기준|용적률|조경|토목|구조|기계|전기|소방|통신|창호|목록|개요|계획도/i;
+function roleScore(n) {
+  const s = { plan: 0, level: 0, area: 0, site: 0, ov: 0, elev: 0, fin: 0 };
+  if (/설계\s*개요|건축\s*개요|면적\s*개요/.test(n)) { s.ov = 10; s.area = Math.min(s.area, 0); }
+  if (/배치도/.test(n)) s.site = 10 - (/조경|주차|우수|오수|토목|전기|기계|소방|동선|장애인|색채/.test(n) ? 7 : 0);
+  if (/면적\s*산출|면적표|면적\s*산정/.test(n)) s.area = 10 - (/UNIT|유닛|세대|높이|용적률|건축면적/i.test(n) ? 8 : 0);
+  if (/단면/.test(n)) s.level = 10 - (/UNIT|유닛|세대|대지|부분|상세|확대|주단면|계단|램프|E\/?V/i.test(n) ? 7 : 0) + (/종단|횡단|전체/.test(n) ? 1 : 0);
+  // 입면도·마감도면(외부마감표·외벽 상세·창호도): 지금은 목록에만 올려 두고, 외피 재료 확정에 쓸 자료로 표시
+  if (/입면/.test(n)) s.elev = 10 - (/UNIT|유닛|세대|부분|상세|확대|전개/i.test(n) ? 6 : 0);
+  if (/마감표|외부\s*마감|외장|외벽\s*상세|창호\s*(도|일람|상세)|커튼\s*월/.test(n)) s.fin = 9;
+  if (/평면/.test(n)) s.plan = 10 - (NOT_BLDG.test(n) ? 8 : 0) + (/층|전체|기준층/.test(n) ? 1 : 0) - (/천장|천정|지붕/.test(n) ? 6 : 0);
+  return s;
+}
+window.__openDwgSet = files => {
+  S.set = files.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(f => ({ f, role: 'skip', sc: roleScore(f.name.normalize('NFC')) }));
+  // 같은 이름의 DWG가 있는 DXF는 사본이므로 후보에서 뺌(DXF는 훨씬 크고 느림). DWG가 없어도 아주 큰 DXF는 뒤로
+  const stem = n => n.normalize('NFC').replace(/\.(dwg|dxf)$/i, '').toLowerCase();
+  const dwgStems = new Set(S.set.filter(x => /\.dwg$/i.test(x.f.name)).map(x => stem(x.f.name)));
+  let nDup = 0;
+  for (const x of S.set) if (/\.dxf$/i.test(x.f.name)) { if (dwgStems.has(stem(x.f.name))) { x.dup = true; nDup++; for (const r in x.sc) x.sc[r] = Math.min(x.sc[r], 0); } else if (x.f.size > 60e6) for (const r in x.sc) x.sc[r] -= 3; }
+  const miss = [];
+  for (const r of ['ov', 'plan', 'level', 'area', 'site']) {
+    const c = S.set.filter(x => x.role === 'skip' && x.sc[r] >= 5).sort((a, b) => b.sc[r] - a.sc[r] || (/\.dwg$/i.test(b.f.name) - /\.dwg$/i.test(a.f.name)) || b.f.size - a.f.size);
+    if (c.length) c[0].role = r; else if (r !== 'site' && r !== 'ov') miss.push(ROLE_NAME[r]);
+  }
+  for (const x of S.set) if (x.role === 'skip' && !x.dup) { if (x.sc.elev >= 5) x.role = 'elev'; else if (x.sc.fin >= 5) x.role = 'fin'; }
+  // 동별 평면도가 여러 개(이름이 서로 다른 동): 모두 평면도로 → 동마다 읽어 배치도 위치에 함께 세움
+  const pc = S.set.filter(x => (x.role === 'skip' || x.role === 'plan') && x.sc.plan >= 5 && !x.dup);
+  const names = new Set(pc.map(x => bNameOf(x.f.name)));
+  if (pc.length > 1 && names.size === pc.length) pc.forEach(x => { x.role = 'plan'; });
+  const nPlan = S.set.filter(x => x.role === 'plan').length;
+  S.setNote = (miss.length ? `이름으로 확실히 고를 수 없어 비워 둔 것: ${miss.join(', ')} · 목록에서 직접 골라 주세요. ` : '') + (nPlan > 1 ? `평면도 ${nPlan}개를 동별로 읽어 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 함께 세웁니다(여러 동일 때 단면도·면적표는 아직 쓰지 않음). ` : '') + (nDup ? `같은 이름의 DWG가 있는 DXF ${nDup}개는 사본이라 건너뛰었습니다.` : '');
+  renderSet();
+  if (S.set.some(x => x.role === 'plan')) runSet(); else status('평면도로 쓸 DWG를 목록에서 고른 뒤 [이 구성으로 다시 읽기]를 누르세요');
+};
+function renderSet() {
+  $('setBox').hidden = !S.set || !S.set.length; if (!S.set) return;
+  const ord = { ov: 0, site: 1, plan: 2, level: 3, area: 4, elev: 5, fin: 6, skip: 7 };
+  S.set.sort((a, b) => ord[a.role] - ord[b.role] || a.f.name.localeCompare(b.f.name, 'ko'));
+  $('setTbl').innerHTML = S.set.map((x, i) => `<tr><td style="padding:2px 4px;word-break:break-all${x.role !== 'skip' ? ';font-weight:600' : ';color:var(--mut)'}">${esc(x.f.name)} <span class="hint">${(x.f.size / 1e6).toFixed(1)}MB</span></td><td style="width:96px"><select data-si="${i}" style="min-height:28px;padding:2px 4px;font-size:12px">${Object.entries(ROLE_NAME).map(([k, v]) => `<option value="${k}"${k === x.role ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + (S.setNote ? `<tr><td colspan="2" class="hint" style="padding-top:4px">${esc(S.setNote)}</td></tr>` : '');
+  $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
+}
+function runSet() {
+  const get = r => (S.set.find(x => x.role === r) || {}).f;
+  const plan = get('plan'), level = get('level'), area = get('area');
+  if (!plan) { status('평면도로 쓸 DWG를 고르세요'); return; }
+  const plans = S.set.filter(x => x.role === 'plan').map(x => x.f);
+  // 1단계: 설계개요(규모 기준값)를 먼저 읽어 둠 — 이후 단계는 이 숫자와 대조
+  S.ctx = null; S.locAddr = ''; $('locAddr').value = ''; S.ov = null; S.sa = null; S.north = null; S.ovFile = get('ov') || null; S.setRoles = S.set.map(x => ({ n: x.f.name, r: x.role }));
+  if (plans.length > 1) { resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
+  S.multi = false; S.bldgs = []; S.bi = -1; renderBld();
+  resetWorker();
+  S.areaFile = null; S.levels = []; S.setLevel = !!level; S.setArea = !!area;
+  if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; });
+  else $('fAreaTxt').textContent = '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)';
+  $('fLevelTxt').textContent = level ? '레벨 도면: ' + level.name : '단면도 DWG 추가 (층고 레벨 읽기, 선택)';
+  openFile(plan, 'plan');
+  if (level) openFile(level, 'level');
+}
+$('setRun').onclick = runSet;
+window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateScene(); showArea(); };
+window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT.JXfromDWG(x); };
+}
+</script>
+</body>
+</html>
