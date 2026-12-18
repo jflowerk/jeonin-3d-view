@@ -1411,7 +1411,7 @@ $('setRun').onclick = runSet;
 window.__summary = () => {
   const r2 = v => Math.round(v * 100) / 100, a2 = P => r2(P.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6);
   const one = (B, name) => { if (!B.plans || !B.plans.size) return { name, floors: [], top: 0, roofs: [] }; const fl = B === S ? floors() : floorsB(B); const rf = roofsOfB(B, fl);
-    return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000) })), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
+    return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000), slab: a2(slabsOfB(B, f.planId, f.area)) })), notes: Object.entries(B.baseSlab || {}).filter(([, v]) => v.note).map(([k, v]) => `지하 바닥 ${k.split('|')[0]}: ${v.note}`), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
   const bl = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => ({ ...one(i === S.bi ? S : b, b.name), place: b.place ? { ok: !!b.place.ok, how: b.place.how || '', score: b.place.score != null ? r2(b.place.score) : null } : null })) : S.plans.size ? [one(S, S.name || '평면')] : [];
   return { status: $('status').textContent, multi: !!S.multi, roles: (S.setRoles || []).map(x => ({ file: x.n, role: x.r })), plans: S.plans.size, buildings: bl, checklist: (S.chk || []).map(x => ({ st: x.st, title: x.t, detail: x.d })) };
 };

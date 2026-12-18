@@ -65,6 +65,10 @@ sum.seconds = Math.round((Date.now() - t0) / 1000); sum.pageErrors = errors;
 const ICON = { ok: '✓', warn: '⚠', bad: '✕', wait: '○' };
 console.log(`\n${sum.status} · ${sum.seconds}초${errors.length ? ` · 페이지 오류 ${errors.length}건` : ''}`);
 sum.checklist.forEach((c, i) => console.log(`${ICON[c.st] || c.st} ${i + 1}. ${c.title} — ${c.detail}`));
+for (const b of sum.buildings) {
+  console.log(`· ${b.name} 층별 바닥: ` + b.floors.map(f => `${f.name} ${f.slab ?? '?'}㎡`).join(' · '));
+  for (const n of b.notes || []) console.log(`  ${n}`);
+}
 for (const b of sum.buildings) console.log(`· ${b.name}: ${b.floors.length}개 층 · 높이 ${b.top}m · 지붕 ${b.roofs.length}곳 ${b.roofs.reduce((t, r) => t + r.m2, 0).toFixed(0)}㎡${b.place ? ` · 배치 ${b.place.ok ? '맞춤' : '못 맞춤'} ${b.place.how}` : ''}`);
 
 if (flag('--save') || !fs.existsSync(out)) {
@@ -83,6 +87,11 @@ for (const b of sum.buildings) {
   const o = bb.get(b.name); if (!o) { diffs.push(`+ 새 동: ${b.name}`); continue; } bb.delete(b.name);
   const fl = x => x.floors.map(f => `${f.name}:${f.plan}@${f.z}+${f.h}`).join(' ');
   if (fl(o) !== fl(b)) diffs.push(`~ ${b.name} 층 구성\n    전: ${fl(o)}\n    후: ${fl(b)}`);
+  // 층별 바닥 면적(기준에 기록이 있을 때만 비교, 0.5㎡ 넘게 달라진 층만)
+  if (o.floors.some(f => f.slab != null)) { const om = new Map(o.floors.map(f => [f.name, f.slab]));
+    const ch = b.floors.filter(f => om.has(f.name) && om.get(f.name) != null && Math.abs(om.get(f.name) - f.slab) > 0.5).map(f => `${f.name} ${om.get(f.name)} → ${f.slab}㎡`);
+    if (ch.length) diffs.push(`~ ${b.name} 바닥 면적: ${ch.join(' · ')}`); }
+  else diffs.push(`? ${b.name} 바닥 면적: 기준에 기록이 없어 비교 못 함(이번 값은 위 '층별 바닥' 줄)`);
   const rf = x => x.roofs.map(r => `${r.floor} ${r.m2}㎡`).join(', ');
   if (rf(o) !== rf(b)) diffs.push(`~ ${b.name} 지붕\n    전: ${rf(o) || '없음'}\n    후: ${rf(b) || '없음'}`);
   if (JSON.stringify(o.place) !== JSON.stringify(b.place)) diffs.push(`~ ${b.name} 배치\n    전: ${JSON.stringify(o.place)}\n    후: ${JSON.stringify(b.place)}`);
