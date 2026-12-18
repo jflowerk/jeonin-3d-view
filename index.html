@@ -208,7 +208,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 
 <div class="right">
   <div class="viewer" id="viewer">
-    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
+    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
     <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong></div></div>
     <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
@@ -572,7 +572,7 @@ const clipMats = [matW, matS, matWE, matE, capW, capS, matGl, matGlE, matG, matG
 let root = new THREE.Group(); scene.add(root);
 const guide = new THREE.Group(); scene.add(guide);
 const geoCache = new Map();
-let showW = true, showS = true, explode = false, showG = false, showC = false, showGl = true;
+let showR = true, roofGeo = [], showW = true, showS = true, explode = false, showG = false, showC = false, showGl = true;
 // GL: 1층 바닥(이름이 B·지하가 아닌 첫 층), 없으면 0
 const isBase = f => /^(B\d|지하)/i.test(f.name);
 function glZ(fl) { const g = fl.find(f => !isBase(f)); return g ? g.z / 1000 : 0; }
@@ -582,6 +582,18 @@ function setOrthoFrustum() { const a = (box.clientWidth || 1) / (box.clientHeigh
 new ResizeObserver(resize).observe(box); resize();
 renderer.setAnimationLoop(() => { ctl.update(); renderer.render(scene, active); });
 
+// 지붕(지상층 천장): 각 지상층 바닥 외곽 − 바로 위층 바닥 외곽 → 그 층 맨 위(층고 − 슬래브 ~ 층고)에 판. 지하층은 [지하 천장]이 맡음
+function roofsOfB(B, bfl) {
+  const o = originB(B), P = f => { const p = B.plans.get(f.planId), dx = p.shift.dx - o[0], dy = p.shift.dy - o[1]; return slabsOfB(B, f.planId, f.area).map(Q => Q.map(q => [q[0] + dx, q[1] + dy])); };
+  const out = [];
+  bfl.forEach((f, i) => {
+    if (isBase(f)) return;
+    const nx = bfl[i + 1], above = nx && Math.abs(nx.z - (f.z + f.h)) < 1 ? P(nx) : [];
+    let parts = []; try { parts = C.roofParts(P(f), above); } catch (e) { parts = []; }
+    if (parts.length) out.push({ i, f, parts });
+  });
+  return out;
+}
 function originB(B) { const p = B.plans.get(B.ref) || [...B.plans.values()][0]; return [p.box.x0 + p.shift.dx, p.box.y0 + p.shift.dy]; }
 function origin() { return originB(S); }
 // 층 바닥 외곽: 면적표가 있으면 면적표 구획을 합친 외곽, 없으면 벽으로 추정한 외곽
@@ -656,6 +668,7 @@ function geoFor(planId, h, slabT, area, B = S, bk = '') {
 }
 function updateScene(fit) {
   if (!S.plans.size) return;
+  roofGeo.forEach(g => g.dispose()); roofGeo = [];
   geoCache.forEach(g => { g.w.dispose(); g.s.dispose(); g.e.dispose(); g.we.dispose(); g.gl.dispose(); g.ml.dispose(); g.bl && g.bl.dispose(); }); geoCache.clear();
   scene.remove(root); root = new THREE.Group(); scene.add(root);
   const slabT = +$('slabT').value || 200, fl = floors();
@@ -677,6 +690,13 @@ function updateScene(fit) {
     tris += (g.w.attributes.position.count + g.s.attributes.position.count) / 3;
     tgt.add(grp);
   });
+    if (showS && showR) for (const { i, f, parts } of roofsOfB(B, bfl)) {
+      const arr = C.prismMesh(parts, f.h - slabT, f.h), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(arr, v => v / 1000), 3)); g.computeVertexNormals();
+      const eg = new THREE.EdgesGeometry(g, 30); roofGeo.push(g, eg);
+      const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
+      grp.add(new THREE.Mesh(g, matS), new THREE.LineSegments(eg, matE), new THREE.Mesh(g, capS)); tgt.add(grp);
+      tris += arr.length / 9;
+    }
   }
   // 지하 천장: 맨 위 지하층 외곽대로 GL에 슬래브를 덮음
   const gl = glZ(fl), bases = fl.map((f, i) => [f, i]).filter(([f]) => f.z / 1000 < gl - 0.01);
@@ -712,7 +732,7 @@ function fitView() {
   ctl.target.copy(c); cam.position.set(c.x + s * .7, c.y - s * .8, c.z + s * .55); cam.near = s / 500; cam.far = s * 20; cam.updateProjectionMatrix();
 }
 const tog = (id, f) => $(id).onclick = () => { f(); $(id).classList.toggle('on'); updateScene(); };
-tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vExp', () => explode = !explode);
+tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vRoof', () => showR = !showR); tog('vExp', () => explode = !explode);
 $('vFit').onclick = fitView;
 // 층별 평면 목록 접기·펼치기(다음에 열 때도 유지)
 function setCards(off) { document.querySelector('.right').classList.toggle('cardsOff', off); $('cardsTog').textContent = off ? '펼치기 ▴' : '접기 ▾'; try { localStorage.setItem('cardsOff', off ? '1' : ''); } catch (e) { } }
@@ -801,8 +821,9 @@ const getDl = async () => { if (dl) return dl; try { const cl = window.claude ||
 getDl();
 function makeFiles() {
   const fl = floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
-  const rb = C.buildRuby(fl, S.plans, slabT, o, title);
-  const dae = C.buildDae(fl, S.plans, slabT, o, title);
+  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts }));
+  const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
+  const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
   const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n`;
   return { rb, dae, readme, title };
 }

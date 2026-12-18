@@ -1,3 +1,4 @@
+import CL from './lib/clipper/clipper.mjs';
 // 도면 → 3D 매스 핵심 계산 로직 (화면·워커·노드 테스트 공용, DOM 없음)
 // 단위: 도면 단위 mm 가정
 
@@ -667,9 +668,47 @@ export function planMesh(plan, height, slabT) {
   return { walls: Float32Array.from(walls), slabs: Float32Array.from(slabs) };
 }
 
+// ───────── 지붕(지상층 천장) ─────────
+// 위층이 덮지 않는 바닥 = 그 층의 지붕. 다각형 연산은 Clipper(clipper-lib 6.4.2, Boost 라이선스, lib/clipper)
+const toPaths = polys => (polys || []).filter(P => P && P.length >= 3).map(P => P.map(([x, y]) => ({ X: Math.round(x), Y: Math.round(y) })));
+const fromPaths = ps => ps.map(q => q.map(p => [p.X, p.Y]));
+function clipOp(type, subj, clip) {
+  const c = new CL.Clipper(), sol = [];
+  c.AddPaths(subj, CL.PolyType.ptSubject, true); if (clip && clip.length) c.AddPaths(clip, CL.PolyType.ptClip, true);
+  c.Execute(type, sol, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero); return sol;
+}
+export const polyUnion = (a, b) => fromPaths(clipOp(CL.ClipType.ctUnion, toPaths(a), toPaths(b || [])));
+export const polyDiff = (a, b) => fromPaths(clipOp(CL.ClipType.ctDifference, toPaths(a), toPaths(b)));
+export const polyIntersect = (a, b) => fromPaths(clipOp(CL.ClipType.ctIntersection, toPaths(a), toPaths(b)));
+// 다각형 오프셋(+ 바깥, − 안쪽), 모서리는 직각 유지(miter)
+export function polyOffset(polys, d) { const co = new CL.ClipperOffset(4, 0.25), sol = []; co.AddPaths(toPaths(polys), CL.JoinType.jtMiter, CL.EndType.etClosedPolygon); co.Execute(sol, d); return fromPaths(sol); }
+// cur: 이 층 바닥 외곽들, above: 바로 위층 바닥 외곽들(없으면 []) → 구멍 없는 지붕 조각들 [[x,y],...] (mm)
+// 층마다 외곽선이 조금씩 어긋나 생기는 가는 띠(폭 2×open 미만)와 1㎡ 미만 조각은 지붕으로 치지 않는다
+export function roofParts(cur, above, opt = {}) {
+  const open = opt.open ?? 300, minA = opt.minArea ?? 1e6;
+  let D = above && above.length ? polyDiff(polyUnion(cur), polyUnion(above)) : polyUnion(cur);
+  if (D.length && open > 0) D = polyOffset(polyOffset(D, -open), open);
+  const rings = D.filter(r => r.length >= 3);
+  if (!rings.length) return [];
+  const big = rings.reduce((m, r) => Math.abs(area(r)) > Math.abs(area(m)) ? r : m, rings[0]), sg = Math.sign(area(big));
+  const holes = rings.filter(r => Math.sign(area(r)) !== sg);
+  let out;
+  if (!holes.length) out = rings;
+  else {
+    // 구멍(중정 등)이 있으면 구멍 꼭짓점의 x마다 세로로 잘라 구멍 없는 조각으로 나눔(조각마다 구멍이 양옆을 가로지름)
+    const xs = [...new Set(holes.flat().map(q => q[0]))].sort((a, b) => a - b);
+    let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity; for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const cuts = [x0 - 10, ...xs.filter(x => x > x0 && x < x1), x1 + 10]; out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) out.push(...polyIntersect(D, [[[cuts[i], y0 - 10], [cuts[i + 1], y0 - 10], [cuts[i + 1], y1 + 10], [cuts[i], y1 + 10]]]));
+  }
+  return out.filter(r => r.length >= 3 && Math.abs(area(r)) >= minA).map(r => area(r) < 0 ? r.slice().reverse() : r);
+}
+// 다각형들을 z0~z1 판으로(지붕 슬래브 등) → 삼각형 정점 배열
+export function prismMesh(polys, z0, z1) { const out = []; for (const P of polys) prism(out, P, z0, z1, 0, 0); return Float32Array.from(out); }
+
 // ───────── 9. 내보내기 ─────────
 // floors: [{name, planId, z, h}], plans: Map id→plan (walls, slabs, shift), origin: [ox, oy]
-export function buildRuby(floors, plans, slabT, origin, title) {
+export function buildRuby(floors, plans, slabT, origin, title, roofs = []) {
   const ox = origin[0], oy = origin[1];
   const r = v => Math.round(v);
   const defs = new Map();
@@ -690,25 +729,30 @@ export function buildRuby(floors, plans, slabT, origin, title) {
     const k = f.planId + '_' + Math.round(f.h);
     s += `    i = root.entities.add_instance(defs[${JSON.stringify(k)}], Geom::Transformation.new(Geom::Point3d.new(0, 0, ${r(f.z)}.mm))); i.name = ${JSON.stringify(f.name)}\n`;
   }
-  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층'\n  end\nend\nDwgMass.run\n`;
+  for (const rf of roofs) {
+    s += `    rg = root.entities.add_group; rg.name = ${JSON.stringify('지붕 ' + rf.name)}\n`;
+    s += `    [${rf.parts.map(P => '[' + P.map(q => `[${r(q[0])},${r(q[1])}]`).join(',') + ']').join(',\n     ')}].each { |p| box(rg.entities, p, ${r(rf.z)}, ${r(rf.t)}, ts) }\n`;
+  }
+  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층${roofs.length ? ` · 지붕 ${roofs.length}곳` : ''}'\n  end\nend\nDwgMass.run\n`;
   return s;
 }
 
-export function buildDae(floors, plans, slabT, origin, title) {
+export function buildDae(floors, plans, slabT, origin, title, roofs = []) {
   const ox = origin[0], oy = origin[1];
   const defs = new Map();
   for (const f of floors) { const k = f.planId + '_' + Math.round(f.h); if (!defs.has(k)) defs.set(k, { planId: f.planId, h: f.h, id: 'g' + defs.size }); }
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let geo = '', nodes = '';
+  const partG = (gid, gname, arr, mat) => {
+    if (!arr.length) return '';
+    const n = arr.length / 3, pos = Array.from(arr, v => Math.round(v)).join(' ');
+    const idx = Array.from({ length: n }, (_, i) => i).join(' ');
+    return `<geometry id="${gid}" name="${esc(gname)}"><mesh><source id="${gid}-p"><float_array id="${gid}-pa" count="${n*3}">${pos}</float_array><technique_common><accessor source="#${gid}-pa" count="${n}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source><vertices id="${gid}-v"><input semantic="POSITION" source="#${gid}-p"/></vertices><triangles material="${mat}" count="${n/3}"><input semantic="VERTEX" source="#${gid}-v" offset="0"/><p>${idx}</p></triangles></mesh></geometry>\n`;
+  };
   for (const [k, d] of defs) {
     const p = plans.get(d.planId);
     const mesh = planMesh({ ...p, shift: { dx: p.shift.dx - ox, dy: p.shift.dy - oy } }, d.h, slabT);
-    const part = (arr, mat, suf) => {
-      if (!arr.length) return '';
-      const n = arr.length / 3, pos = Array.from(arr, v => Math.round(v)).join(' ');
-      const idx = Array.from({ length: n }, (_, i) => i).join(' ');
-      return `<geometry id="${d.id}${suf}" name="${esc(d.planId)}${suf}"><mesh><source id="${d.id}${suf}-p"><float_array id="${d.id}${suf}-pa" count="${n*3}">${pos}</float_array><technique_common><accessor source="#${d.id}${suf}-pa" count="${n}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source><vertices id="${d.id}${suf}-v"><input semantic="POSITION" source="#${d.id}${suf}-p"/></vertices><triangles material="${mat}" count="${n/3}"><input semantic="VERTEX" source="#${d.id}${suf}-v" offset="0"/><p>${idx}</p></triangles></mesh></geometry>\n`;
-    };
+    const part = (arr, mat, suf) => partG(d.id + suf, d.planId + suf, arr, mat);
     geo += part(mesh.walls, 'mWall', 'w') + part(mesh.slabs, 'mSlab', 's');
     d.hasW = mesh.walls.length > 0; d.hasS = mesh.slabs.length > 0;
   }
@@ -722,6 +766,11 @@ export function buildDae(floors, plans, slabT, origin, title) {
     const d = defs.get(f.planId + '_' + Math.round(f.h));
     nodes += `<node id="f${i}" name="${esc(f.name)}"><translate>0 0 ${Math.round(f.z)}</translate><instance_node url="#n${d.id}"/></node>\n`;
   });
+  if (roofs.length) {
+    const arr = []; for (const rf of roofs) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
+    geo += partG('roof', '지붕', arr, 'mSlab');
+    nodes += `<node id="roof" name="지붕"><instance_geometry url="#roof"><bind_material><technique_common><instance_material symbol="mSlab" target="#matSlab"/></technique_common></bind_material></instance_geometry></node>\n`;
+  }
   const eff = (id, rgb) => `<effect id="${id}-fx"><profile_COMMON><technique sid="c"><lambert><diffuse><color>${rgb} 1</color></diffuse></lambert></technique></profile_COMMON></effect>`;
   return `<?xml version="1.0" encoding="utf-8"?>
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">

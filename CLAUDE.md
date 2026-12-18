@@ -44,6 +44,7 @@
   - `alignPlans`(그리드 기호 맞춤), `parseOverview`(설계개요 표·대지위치·공사명)
   - `placeOnSite`(배치도에 동 놓기), `siteAnalyze`(대지 경계·부속동·부지·레벨·연결통로), `northOf`
   - `facadeRuns` / `glassRuns`, `buildRuby` / `buildDae`
+  - `roofParts`(지상층 지붕 = 이 층 바닥 − 위층 바닥), `polyUnion` / `polyDiff` / `polyIntersect` / `polyOffset`: 다각형 연산은 `lib/clipper`(clipper-lib 6.4.2)를 씁니다. clipper2-js 1.2.4는 오프셋 결과가 틀려 쓰지 않습니다.
 - `index.html`
   - 화면, 상태 `S`, 여러 동 상태 `S.bldgs`, 체크리스트 `renderChk`, 3D(`geoFor`, `updateScene`)
   - 작업 저장·열기: `__exportState(true)` / `__loadState`

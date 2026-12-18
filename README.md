@@ -14,6 +14,7 @@ DWG 평면도를 층별로 세워 3D 매스를 만들고, 스케치업으로 내
    - 도면 구성 → 규모 기준값(설계개요) → 대지 경계 → 부지 레벨 → 대지 안 구성 → 동 위치·1층 외곽 → 층수·상부 오픈 → 높이 → 벽·외피 → 방위
    - 자료가 없어서 추정한 항목은 ⚠ 표시와 함께 무엇을 가정했는지 적혀 있습니다.
 3. 오른쪽 3D에서 결과를 확인합니다. 층고는 표에서 바로 고칠 수 있습니다.
+   - 지상층은 위층이 덮지 않는 바닥(최상층 지붕, 저층부 옥상·테라스)을 지붕 슬래브로 덮습니다([지붕] 버튼). 폭 0.6m 미만 띠와 1㎡ 미만 조각은 층 사이 도면 어긋남으로 보고 뺍니다.
 4. 내보내기
    - **스케치업 파일 받기**(머리말 오른쪽): 스케치업용 Ruby(.rb, 권장)와 Collada(.dae)를 zip으로 받습니다. [?]에 여는 방법이 있습니다.
    - **작업 저장(.json)**: 층 구성과 체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다. 나중에 **저장한 작업 열기**로 다시 엽니다.
@@ -39,13 +40,14 @@ DWG 평면도를 층별로 세워 3D 매스를 만들고, 스케치업으로 내
 | `worker.js` | 웹 워커: DWG 읽기(libredwg WASM)와 무거운 계산 |
 | `lib/wasm`, `lib/dist` | [libredwg-web](https://github.com/mlightcad/libredwg-web) (GPL-3.0) |
 | `lib/three` | [three.js](https://threejs.org) r170 (MIT) |
+| `lib/clipper` | [Javascript Clipper](https://sourceforge.net/projects/jsclipper/) 6.4.2 (`clipper-lib`, Boost Software License) — 다각형 합치기·빼기·오프셋 |
 
 빌드 과정은 없습니다. 정적 파일 그대로 GitHub Pages에서 돌아갑니다.
 로컬에서 볼 때는 `python -m http.server` 처럼 아무 정적 서버로 열면 됩니다. 파일을 더블클릭해 `file://`로 열면 워커가 돌지 않습니다.
 
 ## 라이선스
 
-GPL-3.0. 도면 읽기 엔진 libredwg-web이 GPL-3.0이라 이 저장소도 같은 라이선스를 따릅니다. three.js는 MIT입니다(`lib/three/LICENSE`).
+GPL-3.0. 도면 읽기 엔진 libredwg-web이 GPL-3.0이라 이 저장소도 같은 라이선스를 따릅니다. three.js는 MIT(`lib/three/LICENSE`), clipper-lib는 Boost Software License(`lib/clipper/LICENSE`)입니다.
 
 ## 주의
 
