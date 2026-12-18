@@ -112,6 +112,13 @@ self.onmessage = async ev => {
       // 위치를 맞춘 동 외곽(배치도 좌표) — 연결통로 추정용
       const placed = res.map((r, i) => { if (!r.label) return null; const c = Math.cos(r.rot), s2 = Math.sin(r.rot); return { name: m.bldgs[i].name, polys: m.bldgs[i].polys.map(P => P.map(q => [c * q[0] - s2 * q[1] + r.tx, s2 * q[0] + c * q[1] + r.ty])) }; }).filter(Boolean);
       let sa = null; try { sa = C.siteAnalyze(sf, m.ov || null, labs, skip, { placed }); } catch (e) { sa = { err: String(e.message || e) }; }
+      // 단일 동인데 배치도에 동 이름이 없으면: 찾은 대지 경계 안에서 1층 외곽 모양으로 위치를 찾음(대지 경계처럼 평면도 외부참조 레이어도 씀)
+      if (m.bldgs.length === 1 && !res[0].label && sa && !sa.err && sa.lot) {
+        say('대지 안에서 건물 위치 찾는 중');
+        const L = sa.lot.pts, xs = L.map(q => q[0]), ys = L.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const R0 = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + 5000;
+        try { const r1 = C.placeOnSite(sf, [{ ...m.bldgs[0], anchor: { x: cx, y: cy, R: R0, poly: L } }], { skipLayer: /$^/ })[0]; res[0] = { ...r1, label: r1.ok ? r1.label : null }; } catch (e) { }
+      }
       const R = P => P ? P.map(q => [Math.round(q[0]), Math.round(q[1])]) : null;
       if (sa && !sa.err) { if (sa.lot) sa.lot.pts = R(sa.lot.pts); sa.items.forEach(it => it.pts = R(it.pts)); sa.bldgFp.forEach(b => b.pts = R(b.pts)); (sa.bridges || []).forEach(b => b.pts = R(b.pts)); }
       post('site', { name: m.name, res, sa, north: C.northOf(sx), n: cands.length });

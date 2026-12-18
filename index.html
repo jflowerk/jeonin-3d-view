@@ -601,13 +601,15 @@ function setOrthoFrustum() { const a = (box.clientWidth || 1) / (box.clientHeigh
 new ResizeObserver(resize).observe(box); resize();
 renderer.setAnimationLoop(() => { ctl.update(); renderer.render(scene, active); });
 
-// 지붕(지상층 천장): 각 지상층 바닥 외곽 − 바로 위층 바닥 외곽 → 그 층 맨 위(층고 − 슬래브 ~ 층고)에 판. 지하층은 [지하 천장]이 맡음
+// 지붕(층 천장): 각 층 바닥 외곽 − 바로 위층 바닥 외곽 → 그 층 맨 위(층고 − 슬래브 ~ 층고)에 판. 맨 위 지하층은 [지하 천장]이 맡음
 function roofsOfB(B, bfl) {
   const o = originB(B), P = f => { const p = B.plans.get(f.planId), dx = p.shift.dx - o[0], dy = p.shift.dy - o[1]; return slabsOfB(B, f.planId, f.area).map(Q => Q.map(q => [q[0] + dx, q[1] + dy])); };
   const out = [];
   bfl.forEach((f, i) => {
-    if (isBase(f)) return;
-    const nx = bfl[i + 1], above = nx && Math.abs(nx.z - (f.z + f.h)) < 1 ? P(nx) : [];
+    const nx = bfl[i + 1];
+    // 지하층도 위 지하층이 덮지 않는 곳(B2가 B1보다 넓은 부분 등)은 판으로 덮음. 맨 위 지하층은 [지하 천장]이 맡음
+    if (isBase(f) && !(nx && isBase(nx))) return;
+    const above = nx && Math.abs(nx.z - (f.z + f.h)) < 1 ? P(nx) : [];
     let parts = []; try { parts = C.roofParts(P(f), above); } catch (e) { parts = []; }
     if (parts.length) out.push({ i, f, parts });
   });
@@ -1142,7 +1144,7 @@ function singleChk() {
   { const a = ground1().reduce((t, P) => t + Math.abs(polyArea(P)), 0) / 1e6;
     const t = ob && (ob.fp || ob.floors['1F']) ? (ob.fp || ob.floors['1F']) : o && o.bldgArea ? o.bldgArea : null, tl = ob && (ob.fp || ob.floors['1F']) ? `개요 ${ob.name}` : '개요 건축면적';
     const d = t ? (a - t) / t : null, P = S.place1;
-    const pt = !S.siteFile ? '배치도 없음' : S.siteBusy ? '배치도 확인 중' : P ? (P.ok ? `배치도 위치 맞춤(${P.how})` : `배치도 위치 못 맞춤(${P.how})`) : '배치도 위치 확인 못 함';
+    const pt = !S.siteFile ? '배치도 없음' : S.siteBusy ? '배치도 확인 중' : P ? (P.ok ? `배치도 위치 맞춤 · ${P.how}` : `배치도 위치 못 맞춤 · ${P.how}`) : '배치도 위치 확인 못 함';
     // 1층 외곽은 건축면적(수평투영)보다 작거나 같은 게 보통 → 넘치거나 많이 작으면 확인
     const st = S.siteBusy ? 'wait' : d == null ? 'warn' : d > 0.08 || d < -0.25 ? 'warn' : P && P.ok ? 'ok' : 'warn';
     out.push([st, '건물 위치·1층 외곽', `${pt} · 1층 ${f0(a)}㎡` + (t ? ` (${tl} ${f0(t)}㎡, ${(d * 100).toFixed(0)}%)` : ' · 설계개요 기준값 없음') + (t && !ob ? ' · 건축면적은 위층 돌출까지 포함하므로 1층이 더 작을 수 있음' : '')]); }
@@ -1180,7 +1182,7 @@ function renderChk() {
   // 부지 레벨(평탄 여부·동별 바닥 레벨)
   if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0);
     const bl = S.bldgs.map(b => `${b.name} ${b.baseEL != null ? '바닥 ' + b.baseEL + (b.zOff ? ` (부지보다 ${b.zOff > 0 ? '+' : ''}${b.zOff}m)` : '') : '바닥 표기 없음(부지 레벨 가정)'}`).join(' · ');
-    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? '거의 평탄(출입구·경사로 등 국부 단차)' : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (bl ? ' / ' + bl : '')]); }
+    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? '거의 평탄(출입구·경사로 등 국부 단차)' : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (v.nOut ? ` · 건물 외곽 안 레벨 ${v.nOut}개(층·옥상)는 뺌` : '') + (bl ? ' / ' + bl : '')]); }
   else if (S.sa) items.push(['warn', '부지 레벨', '배치도에서 레벨 표기(F.H.·FL·EL)를 찾지 못함 → 평탄 부지로 가정']);
   // 4 대지 안 구성
   if (S.sa) { const it = S.sa.items || [], an = it.filter(x => x.kind === 'annex'), rs = it.filter(x => x.kind === 'reserve'), pk = (S.sa.parking || []).reduce((t, p) => t + (p.n || 0), 0);
@@ -1311,18 +1313,24 @@ function finishMulti() {
   } else { autoLayout(); status(`${S.bldgs.length}개 동을 읽었습니다 · 배치도가 없어 옆으로 나란히 세웠습니다`); }
   renderBld(); lockWorkerUi(); updateScene(true); topSend();
 }
-function siteLevels() {
-  const L = S.sa ? (S.sa.levels || []) : [], inL = L.filter(l => l.inLot);
+function siteLevels(excl) {
+  const L = S.sa ? (S.sa.levels || []) : [], inL = L.filter(l => l.inLot && !(excl && excl(l)));
   const vals = (inL.filter(l => l.k === 'FH').length ? inL.filter(l => l.k === 'FH') : inL).map(l => l.v).filter(v => v > 1 && v < 2000).sort((a, b) => a - b);
   // 가장 많이 나오는 값(0.05m 안)을 부지 기준으로, 나머지는 국부 단차로
   let mode = null, mc = 0; for (const v of vals) { const c = vals.filter(u => Math.abs(u - v) <= 0.05).length; if (c > mc) { mc = c; mode = v; } }
-  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨' } : null;
+  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨', nOut: excl ? L.filter(l => l.inLot && excl(l)).length : 0 } : null;
   return L;
 }
 function onSite(m) {
   if (!S.multi) {   // 단일 동: 체크리스트 근거만(3D 위치·바닥 레벨은 그대로)
-    S.siteBusy = false; S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null; siteLevels();
+    S.siteBusy = false; S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
     const r = m.res[0]; S.place1 = r ? { ok: !!r.ok, how: r.how || '', score: r.score || 0, name: r.name } : null;
+    // 위치를 맞췄으면 건물 외곽 안 레벨 표기(층·옥상 레벨)는 부지 레벨에서 뺌
+    // 위층이 1층보다 넓을 수 있어(돌출) 지상층 외곽을 모두 씀
+    let G = null; if (r && r.ok) { const c = Math.cos(r.rot), s2 = Math.sin(r.rot), seen = new Set(), all = [];
+      for (const f of floors()) { if (/^B\d|지하/i.test(f.name) || seen.has(f.planId + '|' + f.area)) continue; seen.add(f.planId + '|' + f.area); const p = S.plans.get(f.planId); all.push(...slabsOfB(S, f.planId, f.area).map(P => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]))); }
+      G = all.map(P => P.map(q => [c * q[0] - s2 * q[1] + r.tx, s2 * q[0] + c * q[1] + r.ty])); }
+    siteLevels(G ? l => G.some(P => inPoly(l.x, l.y, P)) : null);
     status(S.sa && S.sa.lot ? `배치도 ${m.name}: 대지 경계 찾음${S.place1 && S.place1.ok ? ' · 건물 위치 맞춤' : ''}` : `배치도 ${m.name}에서 대지 경계를 찾지 못했습니다`);
     renderChk(); return;
   }

@@ -1212,6 +1212,7 @@ export function glassRuns(plan, slabs, cell = 200, reach = 450) { const f = faca
 // 배치도(평평하게 푼 선)에서 동 이름 글자를 찾고, 그 근처 선에 각 동의 1층 외곽이 가장 잘 겹치는 회전·위치를 찾는다.
 // bldgs: [{name, polys:[[[x,y]...]] (1층 외곽, 동 자체 좌표 mm)}] → [{name, ok, score, rot, tx, ty, label:[x,y], how}]
 // 변환: 배치도 좌표 = R(rot)·(동 좌표) + (tx, ty)
+const inPolyQ = (q, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 export function placeOnSite(flat, bldgs, opt = {}) {
   const skip = opt.skipLayer || /평면도/; // 배치도 안에 붙어 있는 평면 외부참조(작업용, 위치가 맞지 않음)는 제외
   const layerOk = flat.layerNames.map(n => !skip.test(n));
@@ -1246,7 +1247,9 @@ export function placeOnSite(flat, bldgs, opt = {}) {
   for (const b of bldgs) {
     const key = norm(b.name);
     const labs = key ? flat.texts.filter(t => layerOk[t.l] && norm(t.t) === key) : [];
-    const lab0 = labs.length ? labs : (key ? flat.texts.filter(t => layerOk[t.l] && norm(t.t).includes(key) && norm(t.t).length <= key.length + 4) : []);
+    // b.anchor({x, y, poly}): 동 이름이 없을 때 기준점(대지 가운데)과 동이 들어가야 할 영역(대지 경계)
+    const A = b.anchor || null;
+    const lab0 = A ? [{ x: A.x, y: A.y }] : labs.length ? labs : (key ? flat.texts.filter(t => layerOk[t.l] && norm(t.t).includes(key) && norm(t.t).length <= key.length + 4) : []);
     const res = { name: b.name, ok: false, score: 0, rot: 0, tx: 0, ty: 0, label: null, how: '' };
     if (!lab0.length || !b.polys.length) { res.how = lab0.length ? '1층 외곽 없음' : '배치도에서 동 이름을 찾지 못함'; out.push(res); continue; }
     // 동 외곽 샘플점(1m 간격)과 꼭짓점
@@ -1262,7 +1265,7 @@ export function placeOnSite(flat, bldgs, opt = {}) {
     const thb = domAngle(bsegs);
     let best = null; const byRot = new Map();
     for (const lab of lab0.slice(0, 6)) {
-      const R = diag * 0.75 + 20000;
+      const R = A ? (A.R || diag) : diag * 0.75 + 20000;
       // 이름 근처 선 끝점(후보 위치용)과 주된 방향
       const ends = [], nsegs = [];
       for (let cx = Math.floor((lab.x - R) / CELL); cx <= Math.floor((lab.x + R) / CELL); cx++) for (let cy = Math.floor((lab.y - R) / CELL); cy <= Math.floor((lab.y + R) / CELL); cy++) {
@@ -1285,12 +1288,13 @@ export function placeOnSite(flat, bldgs, opt = {}) {
         for (const q of ext) for (const e of E) {
           const tx = e[0] - q[0], ty = e[1] - q[1];
           // 이름 글자가 동 안(여유 5m)에 들어와야 함
-          if (lab.x < rx0 + tx - 5000 || lab.x > rx1 + tx + 5000 || lab.y < ry0 + ty - 5000 || lab.y > ry1 + ty + 5000) continue;
+          if (A) { if (A.poly && !inPolyQ([(rx0 + rx1) / 2 + tx, (ry0 + ry1) / 2 + ty], A.poly)) continue; }   // 대지 기준: 동 가운데가 대지 안
+          else if (lab.x < rx0 + tx - 5000 || lab.x > rx1 + tx + 5000 || lab.y < ry0 + ty - 5000 || lab.y > ry1 + ty + 5000) continue;
           const k = Math.round(tx / 200) + ',' + Math.round(ty / 200); if (tried.has(k)) continue; tried.add(k);
           let hit = 0, miss = 0; const lim = rs.length * (1 - (best ? best.score : 0.3) + 0.3);
           for (const p of rs) { if (near(p[0] + tx, p[1] + ty, 500)) hit++; else if (++miss > lim) break; }
           // 이름 글자는 보통 동 가운데 쯤: 가장자리로 갈수록 감점
-          const cen = Math.max(Math.abs(lab.x - (rx0 + rx1) / 2 - tx) / ((rx1 - rx0) / 2 || 1), Math.abs(lab.y - (ry0 + ry1) / 2 - ty) / ((ry1 - ry0) / 2 || 1));
+          const cen = A ? 0 : Math.max(Math.abs(lab.x - (rx0 + rx1) / 2 - tx) / ((rx1 - rx0) / 2 || 1), Math.abs(lab.y - (ry0 + ry1) / 2 - ty) / ((ry1 - ry0) / 2 || 1));
           const raw = hit / rs.length, sc = raw - 0.3 * Math.max(0, cen - 0.3), cand = { score: sc, raw, rot, tx, ty, label: [lab.x, lab.y] };
           if (!best || sc > best.score) best = cand;
           const rk = rot.toFixed(4); if (!byRot.has(rk) || sc > byRot.get(rk).score) byRot.set(rk, cand);
@@ -1301,7 +1305,8 @@ export function placeOnSite(flat, bldgs, opt = {}) {
     if (best) { const dev = r => { const d = ((r % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); };
       const alt = [...byRot.values()].filter(c => c.score >= best.score - 0.06).sort((a, b) => dev(a.rot) - dev(b.rot))[0]; if (alt) best = alt;
       res.alts = [...byRot.values()].sort((a, b) => b.score - a.score).slice(0, 4).map(c => ({ rot: c.rot, score: +c.score.toFixed(3) })); }
-    if (best && best.score >= 0.45) Object.assign(res, best, { ok: true, how: `외곽선 일치 ${(best.raw * 100).toFixed(0)}%` });
+    if (best && best.score >= 0.45) Object.assign(res, best, { ok: true, how: `외곽선 일치 ${(best.raw * 100).toFixed(0)}%` + (A ? ' (동 이름 없음 · 대지 안에서 1층 외곽 모양으로 찾음)' : '') });
+    else if (A) res.how = `배치도에서 동 이름을 찾지 못함 · 대지 안에서 1층 외곽 모양도 맞지 않음(최고 ${best ? (best.raw * 100).toFixed(0) : 0}%)`;
     else if (lab0.length) {
       // 겹치는 위치를 못 찾으면 이름 글자 위치에 동 중심을 둠(방향은 0°)
       Object.assign(res, { rot: 0, tx: lab0[0].x - bcx, ty: lab0[0].y - bcy, label: [lab0[0].x, lab0[0].y], score: best ? best.score : 0, how: '이름 위치에 대략 배치(외곽선이 겹치지 않음)' });
