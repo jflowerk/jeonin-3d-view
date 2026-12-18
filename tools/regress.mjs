@@ -1,0 +1,87 @@
+// 회귀 시험: 도면 폴더를 실제 사이트(헤드리스 크롬)에 넣고, 화면과 같은 결과(체크리스트·층·동 배치·지붕)를 JSON으로 뽑아
+// 기준과 비교한다. 도면과 결과 JSON은 저장소에 올리지 않는다(.gitignore: regress-results/).
+//
+//   node tools/regress.mjs <도면 폴더> --save            기준 저장  → regress-results/<폴더이름>.json
+//   node tools/regress.mjs <도면 폴더>                   기준과 비교 (다르면 종료 코드 1)
+//   옵션: --out <파일>  결과 파일 직접 지정 · --show  브라우저 창을 띄워 봄 · --timeout <초> (기본 600)
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2), flag = k => args.includes(k), opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+const dir = args.find((a, i) => !a.startsWith('--') && !['--out', '--timeout'].includes(args[i - 1]));
+if (!dir || !fs.existsSync(dir)) { console.log('사용법: node tools/regress.mjs <도면 폴더> [--save] [--out 파일] [--show]'); process.exit(2); }
+const out = opt('--out') || path.join(ROOT, 'regress-results', path.basename(path.resolve(dir)) + '.json');
+const timeout = (+opt('--timeout') || 600) * 1000;
+
+// 폴더 안 DWG·DXF(하위 폴더 포함) — 사이트의 [도면 폴더 열기]와 같음
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : /\.(dwg|dxf)$/i.test(e.name) ? [path.join(d, e.name)] : []);
+const files = walk(dir);
+if (!files.length) { console.log('DWG·DXF 파일이 없습니다: ' + dir); process.exit(2); }
+
+// 정적 서버(사이트 폴더 그대로)
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css' };
+const srv = http.createServer((q, r) => {
+  const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
+  r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
+});
+await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+const url = `http://127.0.0.1:${srv.address().port}/index.html`;
+
+const t0 = Date.now();
+const browser = await chromium.launch({ headless: !flag('--show') });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = []; page.on('pageerror', e => errors.push(e.message));
+await page.goto(url, { waitUntil: 'load' });
+await page.waitForFunction(() => typeof window.__summary === 'function');
+console.log(`도면 ${files.length}개 읽는 중…`);
+await page.setInputFiles('#fPlan', files.map(f => ({ name: path.basename(f), mimeType: 'application/octet-stream', buffer: fs.readFileSync(f) })));
+
+// 끝났는지: 진행 막대가 멈추고 요약이 5초 동안 그대로면 끝으로 봄
+let last = '', same = 0, sum = null;
+while (Date.now() - t0 < timeout) {
+  await page.waitForTimeout(1000);
+  const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && window.__S.multiLoading), s: JSON.stringify(window.__summary()) }));
+  if (!st.busy && st.s === last && JSON.parse(st.s).plans > 0) { if (++same >= 5) { sum = JSON.parse(st.s); break; } } else same = 0;
+  last = st.s;
+}
+await browser.close(); srv.close();
+if (!sum) { console.log('시간 안에 끝나지 않았습니다(--timeout으로 늘릴 수 있음). 마지막 상태: ' + (last ? JSON.parse(last).status : '')); process.exit(3); }
+sum.seconds = Math.round((Date.now() - t0) / 1000); sum.pageErrors = errors;
+
+// 화면처럼 한눈에
+const ICON = { ok: '✓', warn: '⚠', bad: '✕', wait: '○' };
+console.log(`\n${sum.status} · ${sum.seconds}초${errors.length ? ` · 페이지 오류 ${errors.length}건` : ''}`);
+sum.checklist.forEach((c, i) => console.log(`${ICON[c.st] || c.st} ${i + 1}. ${c.title} — ${c.detail}`));
+for (const b of sum.buildings) console.log(`· ${b.name}: ${b.floors.length}개 층 · 높이 ${b.top}m · 지붕 ${b.roofs.length}곳 ${b.roofs.reduce((t, r) => t + r.m2, 0).toFixed(0)}㎡${b.place ? ` · 배치 ${b.place.ok ? '맞춤' : '못 맞춤'} ${b.place.how}` : ''}`);
+
+if (flag('--save') || !fs.existsSync(out)) {
+  fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, JSON.stringify(sum, null, 1));
+  console.log(`\n기준 저장: ${out}`); process.exit(0);
+}
+
+// 기준과 비교
+const base = JSON.parse(fs.readFileSync(out, 'utf8')), diffs = [];
+const byT = a => new Map(a.map(c => [c.title, c]));
+const bc = byT(base.checklist), cc = byT(sum.checklist);
+for (const [t, c] of cc) { const b = bc.get(t); if (!b) diffs.push(`+ 체크리스트 새 항목: ${ICON[c.st]} ${t} — ${c.detail}`); else if (b.st !== c.st || b.detail !== c.detail) diffs.push(`~ ${t}\n    전: ${ICON[b.st]} ${b.detail}\n    후: ${ICON[c.st]} ${c.detail}`); }
+for (const [t, b] of bc) if (!cc.has(t)) diffs.push(`- 체크리스트 빠진 항목: ${ICON[b.st]} ${t}`);
+const bb = new Map(base.buildings.map(b => [b.name, b]));
+for (const b of sum.buildings) {
+  const o = bb.get(b.name); if (!o) { diffs.push(`+ 새 동: ${b.name}`); continue; } bb.delete(b.name);
+  const fl = x => x.floors.map(f => `${f.name}:${f.plan}@${f.z}+${f.h}`).join(' ');
+  if (fl(o) !== fl(b)) diffs.push(`~ ${b.name} 층 구성\n    전: ${fl(o)}\n    후: ${fl(b)}`);
+  const rf = x => x.roofs.map(r => `${r.floor} ${r.m2}㎡`).join(', ');
+  if (rf(o) !== rf(b)) diffs.push(`~ ${b.name} 지붕\n    전: ${rf(o) || '없음'}\n    후: ${rf(b) || '없음'}`);
+  if (JSON.stringify(o.place) !== JSON.stringify(b.place)) diffs.push(`~ ${b.name} 배치\n    전: ${JSON.stringify(o.place)}\n    후: ${JSON.stringify(b.place)}`);
+}
+for (const n of bb.keys()) diffs.push(`- 빠진 동: ${n}`);
+if (JSON.stringify(base.roles) !== JSON.stringify(sum.roles)) diffs.push(`~ 파일 역할\n    전: ${base.roles.map(r => r.file + '=' + r.role).join(', ')}\n    후: ${sum.roles.map(r => r.file + '=' + r.role).join(', ')}`);
+if (sum.pageErrors.length) diffs.push(`! 페이지 오류: ${sum.pageErrors.join(' / ')}`);
+console.log(diffs.length ? `\n기준(${out})과 다른 곳 ${diffs.length}건:\n` + diffs.join('\n') : `\n기준과 같습니다 (${out})`);
+console.log(`시간: 전 ${base.seconds}초 → 후 ${sum.seconds}초`);
+process.exit(diffs.length ? 1 : 0);

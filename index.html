@@ -1149,6 +1149,7 @@ function renderChk() {
     $('locBox').hidden = !(S.sa && S.sa.lot) || !(PARENT && PARENT.siteContext); if (!$('locBox').hidden && !$('locAddr').value && A) $('locAddr').value = A; }
   // 통과(✓)한 항목은 근거를 접어 두고(눌러서 펼침), 확인이 필요한 항목(⚠·✕·○)만 근거를 펼쳐 보임
   const open = new Set([...$('chkList').querySelectorAll('details[open]')].map(x => x.dataset.k));
+  S.chk = items.map(([st, t, d]) => ({ st, t, d }));
   $('chkList').innerHTML = items.map(([st, t, d], i) => { const head = `${I[st]} <b>${i + 1}. ${esc(t)}</b>`, body = `<div class="hint" style="margin-left:18px">${esc(d)}</div>`;
     return `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${st === 'ok' ? `<details data-k="${esc(t)}"${open.has(t) ? ' open' : ''}><summary style="cursor:pointer;color:inherit">${head}</summary>${body}</details>` : head + body}</li>`; }).join('');
 }
@@ -1388,6 +1389,14 @@ function runSet() {
   if (level) openFile(level, 'level');
 }
 $('setRun').onclick = runSet;
+// 회귀 시험용 요약(tools/regress.mjs가 읽음): 사람이 화면에서 보는 결과를 JSON으로
+window.__summary = () => {
+  const r2 = v => Math.round(v * 100) / 100, a2 = P => r2(P.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6);
+  const one = (B, name) => { if (!B.plans || !B.plans.size) return { name, floors: [], top: 0, roofs: [] }; const fl = B === S ? floors() : floorsB(B); const rf = roofsOfB(B, fl);
+    return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000) })), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
+  const bl = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => ({ ...one(i === S.bi ? S : b, b.name), place: b.place ? { ok: !!b.place.ok, how: b.place.how || '', score: b.place.score != null ? r2(b.place.score) : null } : null })) : S.plans.size ? [one(S, S.name || '평면')] : [];
+  return { status: $('status').textContent, multi: !!S.multi, roles: (S.setRoles || []).map(x => ({ file: x.n, role: x.r })), plans: S.plans.size, buildings: bl, checklist: (S.chk || []).map(x => ({ st: x.st, title: x.t, detail: x.d })) };
+};
 window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateScene(); showArea(); };
 window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT.JXfromDWG(x); };
 }
