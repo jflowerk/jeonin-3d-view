@@ -109,29 +109,29 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">DWG 평면도를 층별로 세워 3D로 확인하고 스케치업으로 보냅니다 · 도면은 브라우저 안에서만 읽고 어디에도 올리지 않습니다</span><span id="status">DWG 파일을 올려주세요</span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">DWG 파일을 올려주세요</span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
 <div class="prog" id="prog"></div>
 <main>
 <aside>
   <section class="step">
     <h2><b>1</b>도면 열기</h2>
-    <label class="hint" for="projName">프로젝트 이름 (내보내는 파일 이름에 쓰임)</label>
+    <label class="hint" for="projName" title="내보내는 파일 이름에 쓰입니다">프로젝트 이름</label>
     <input type="text" id="projName" placeholder="예: ○○공장 신축공사" style="margin-bottom:6px">
-    <details id="metaBox" style="margin-bottom:8px"><summary class="hint" style="cursor:pointer">표제란 정보 (발주처·설계사·도면 기준일, 선택)</summary>
+    <details id="metaBox" style="margin-bottom:8px" hidden><summary class="hint" style="cursor:pointer">표제란 정보 (발주처·설계사·도면 기준일, 선택)</summary>
       <div class="grid2" style="margin-top:6px">
         <div><label class="hint" for="mClient">발주처</label><input type="text" id="mClient" placeholder="예: ○○개발"></div>
         <div><label class="hint" for="mDesigner">설계사</label><input type="text" id="mDesigner" placeholder="예: ○○건축사사무소"></div>
       </div>
       <div style="margin-top:6px"><label class="hint" for="mDate">도면 기준일</label><input type="text" id="mDate" placeholder="예: 2026.11 실시설계"></div>
     </details>
-    <label class="file" id="drop"><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>평면도가 들어 있는 DWG</strong><br><span class="hint">끌어 놓거나 눌러서 선택 · 여러 개를 함께 고르면 이름으로 평면도·단면도·배치도·설계개요를 나눔 · 외부참조는 바인드된 파일</span></span></label>
-    <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt">단면도 DWG 추가 (층고 레벨 읽기, 선택)</span></label>
-    <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt">면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)</span></label>
+    <label class="file" id="drop"><input type="file" id="fPlan" accept=".dwg,.dxf" multiple><span id="fPlanTxt"><strong>평면도 DWG</strong><br><span class="hint" title="여러 개를 함께 고르면 파일 이름으로 평면도·단면도·배치도·설계개요를 나눕니다. 외부참조는 바인드된 도면만 읽습니다.">끌어 놓거나 눌러서 선택 · 여러 개 가능</span></span></label>
+    <label class="file small" style="margin-top:8px"><input type="file" id="fLevel" accept=".dwg,.dxf"><span id="fLevelTxt" title="층고 레벨을 읽습니다">+ 단면도 (선택)</span></label>
+    <label class="file small" style="margin-top:8px"><input type="file" id="fArea" accept=".dwg,.dxf"><span id="fAreaTxt" title="면적 산출근거표: 구획 색과 층 구성을 읽습니다">+ 면적표 (선택)</span></label>
     <ol id="progList" hidden style="list-style:none;margin:8px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.9"></ol>
     <p class="hint" id="areaInfo" hidden style="margin-top:6px"></p>
     <div id="setBox" hidden style="margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px">
-      <div class="hint" style="margin-bottom:4px">폴더에서 받은 DWG · 파일 이름을 보고 자동으로 골랐습니다(굵은 글씨). 틀렸을 때만 바꾸고 [이 구성으로 다시 읽기]를 누르세요.</div>
-      <table id="setTbl" style="width:100%;font-size:12px;border-collapse:collapse"></table>
+      <div class="hint" style="margin-bottom:4px">파일 이름으로 역할을 골랐습니다 · 틀린 것만 바꾸세요</div>
+      <div id="setTbl"></div>
       <div class="row" style="margin-top:6px;justify-content:flex-end"><button id="setRun" class="pri">이 구성으로 다시 읽기</button></div>
     </div>
     <div class="row" style="margin-top:8px;justify-content:space-between"><span class="hint" id="sampleNote"></span><span class="row" style="gap:6px"><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fDir" webkitdirectory multiple>도면 폴더 열기</label><label class="file small" style="margin:0;padding:6px 10px"><input type="file" id="fState" accept=".json,application/json">저장한 작업 열기</label></span></div>
@@ -142,6 +142,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
     <label class="hint" for="blk">평면도가 들어 있는 블록</label>
     <select id="blk"></select>
     <p class="hint" id="segInfo"></p>
+    <details id="layBox" style="margin-top:6px"><summary class="hint" style="cursor:pointer" title="외곽선·배치도 맞춤은 구조벽으로만 계산합니다. 판넬벽은 항상 세우고, 외피는 벽·판넬이면 막힌 벽, 창호 선이 있으면 유리로 봅니다.">레이어 분류·벽 두께 (인식이 틀렸을 때)</summary>
     <div class="legend"><span><i style="background:#d2462f"></i>구조벽</span><span><i style="background:#e8962e"></i>기타 벽</span><span><i style="background:#2d6cdf"></i>창호</span><span><i style="background:#1f9d6a"></i>코어(정렬용)</span><span><i style="background:#9aa3bf"></i>그리드</span></div>
     <div id="layers" style="margin-top:6px"></div>
     <div class="grid3" style="margin-top:8px">
@@ -150,11 +151,11 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <div><label for="close">외곽 닫힘(mm)</label><input type="number" id="close" value="0" step="500" title="0이면 자동"></div>
     </div>
     <div class="row" style="margin-top:8px;justify-content:space-between"><label class="hint"><input type="checkbox" id="dry" checked> 내벽(건식·조적)도 3D에 세우기</label><button id="rerun" class="pri">다시 계산</button></div>
-    <p class="hint" style="margin-top:4px">외곽선·배치도 맞춤은 구조벽으로만 계산합니다. 판넬벽은 항상 세우고, 외피는 벽·판넬이면 막힌 벽, 창호 선이 있으면 유리로 봅니다.</p>
+    </details>
   </section>
 
   <section class="step" id="sChk" hidden>
-    <h2><b>✓</b>도면 체크리스트 <span class="hint" style="font-weight:400">큰 것부터 · 설계개요 숫자와 대조</span></h2>
+    <h2><b>✓</b>도면 체크리스트</h2>
     <ol id="chkList" style="list-style:none;margin:0;padding:0;font-size:13px;line-height:1.55"></ol>
     <div id="locBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)" hidden>
       <label class="hint" for="locAddr" style="display:block;margin-bottom:4px">대지위치 (설계개요에서 읽음 · 고칠 수 있음, 여러 필지는 쉼표로)</label>
@@ -164,10 +165,10 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
   </section>
 
   <section class="step" id="sB" hidden>
-    <h2><b>·</b>동 <span class="hint" style="font-weight:400">배치도 위치에 함께 세움 · 누르면 그 동의 층 구성을 고칩니다</span></h2>
+    <h2><b>·</b>동 <span class="hint" style="font-weight:400">누르면 그 동을 고칩니다</span></h2>
     <div id="bldTabs" class="row" style="flex-wrap:wrap;gap:6px"></div>
     <p class="hint" id="bldInfo" style="margin-top:6px"></p>
-    <div class="row" style="margin-top:6px;gap:8px;align-items:center"><label class="hint" for="comH" style="white-space:nowrap">공통 층고(m)</label><input type="number" id="comH" step="0.1" min="2" value="4.5" style="width:90px"><span class="hint" id="comHint">단면도가 없을 때 쓰는 기본 층고(이 대지 기준 가정) · 동별 바닥 레벨은 배치도 표기로 따로 반영 · 동마다 다르면 층 구성 표에서 고침</span></div>
+    <div class="row" style="margin-top:6px;gap:8px;align-items:center"><label class="hint" for="comH" style="white-space:nowrap">공통 층고(m)</label><input type="number" id="comH" step="0.1" min="2" value="4.5" style="width:90px"><span class="hint" id="comHint" title="동별 바닥 레벨은 배치도 표기로 따로 반영합니다. 동마다 다르면 층 구성 표에서 고칩니다.">단면도 없을 때 가정</span></div>
     <div class="row" style="margin-top:6px;justify-content:space-between"><span class="hint" id="bldLock"></span><button id="bldReload" hidden>이 동 다시 읽기</button></div>
   </section>
 
@@ -180,7 +181,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <div><label for="slabT">슬래브 두께(mm)</label><input type="number" id="slabT" value="200" step="10"></div>
     </div>
     <div id="lvBox" hidden style="margin-top:10px">
-      <div class="hint">도면에서 찾은 레벨(EL, m) · 눌러서 고른 뒤 층으로 만들기 <span id="lvTyp"></span></div>
+      <div class="hint">단면도 레벨(EL, m) · 골라서 층 만들기 <span id="lvTyp"></span></div>
       <div class="chips" id="chips"></div>
       <div class="row" style="margin-top:6px"><select id="lvPlan" style="width:auto;flex:1"></select><button id="lvMake">고른 레벨로 층 만들기</button></div>
     </div>
@@ -197,13 +198,12 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <p><b>방법 B · DAE</b> [파일] → [가져오기]에서 .dae를 고릅니다. 단위는 mm로 들어갑니다.</p>
     </details>
   </section>
-  <p class="hint">도면은 이 브라우저 안에서만 처리되고 어디에도 올라가지 않습니다.</p>
 </aside>
 
 <div class="right">
   <div class="viewer" id="viewer">
     <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
-    <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong>평면 블록 → 층별 평면 자동 분리 → 벽 인식 → 층 쌓기 순서로 진행됩니다</div></div>
+    <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong></div></div>
     <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
     <div class="vstat num" id="vstat" hidden></div>
@@ -271,8 +271,8 @@ function openFile(f, role) {
   if (!f) return;
   if (role === 'plan' && S.reading) resetWorker();
   f.arrayBuffer().then(buf => {
-    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').innerHTML = `<strong>${esc(f.name)}</strong><br><span class="hint">${(f.size / 1e6).toFixed(1)}MB · 다른 파일을 고르려면 누르세요</span>`; }
-    else { $('fLevelTxt').textContent = '레벨 도면: ' + f.name; progSet('level', 'run'); }
+    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').innerHTML = `<strong>${esc(f.name)}</strong><br><span class="hint">${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기</span>`; }
+    else { $('fLevelTxt').textContent = '단면도: ' + f.name; progSet('level', 'run'); }
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
     if (role === 'plan') { S.reading = true; S.lastMsg = Date.now(); }
@@ -366,7 +366,7 @@ $('blk').onchange = () => worker.postMessage({ type: 'block', name: $('blk').val
 // ── 2. 레이어 ──
 function onLayers(m) {
   S.layers = m.layers; S.cls = Object.fromEntries(m.layers.map(l => [l.name, l.cls]));
-  $('segInfo').textContent = `선 ${m.segs.toLocaleString()}개 · 레이어 ${m.layers.length}개 (이름 앞의 외부참조 접두어는 합쳤습니다)`;
+  $('segInfo').textContent = `선 ${m.segs.toLocaleString()}개 · 레이어 ${m.layers.length}개 `;
   renderLayers();
 }
 function renderLayers() {
@@ -381,7 +381,7 @@ $('rerun').onclick = () => { $('rerun').textContent = '다시 계산'; worker.po
 // ── 층별 평면 카드 ──
 function onClusters(m) {
   S.clusters = m.clusters; S.use = new Set(m.clusters.map(c => c.id)); S.plans.clear();
-  $('cardInfo').textContent = `${m.clusters.length}개 자동 분리 · 카드를 꺼서 제외할 수 있습니다`;
+  $('cardInfo').textContent = `${m.clusters.length}개`;
   renderCards(); build();
 }
 function build() {
@@ -395,9 +395,9 @@ function renderCards() {
     const p = S.plans.get(c.id), on = S.use.has(c.id);
     const w = (c.box.x1 - c.box.x0) / 1000, h = (c.box.y1 - c.box.y0) / 1000;
     const area = p ? p.slabs.reduce((s, q) => s + Math.abs(polyArea(q)), 0) / 1e6 : 0;
-    const how = p ? (p.shift.how === '기준' ? '<span class="ok">정렬 기준</span>' : p.shift.how === '중심' ? '<span class="warn">중심 맞춤(확인 필요)</span>' : `<span class="ok">${p.shift.how} 맞춤</span>`) : '';
+    const how = p ? (p.shift.how === '기준' ? '<span class="ok">정렬 기준</span>' : p.shift.how === '중심' ? '<span class="warn" title="그리드·코어로 맞추지 못해 평면 중심으로 맞췄습니다">중심 맞춤 ⚠</span>' : `<span class="ok">${p.shift.how} 맞춤</span>`) : '';
     return `<div class="card${on ? '' : ' off'}${S.ref === c.id ? ' ref' : ''}" data-id="${c.id}"><canvas></canvas><div class="meta">
-      <div class="t"><b>${c.id}</b><label class="hint"><input type="checkbox" ${on ? 'checked' : ''} data-use="${c.id}" title="이 평면을 인식 계산에 포함합니다. 3D에는 3단계 층 구성에 넣은 평면만 보입니다."> 계산 포함</label></div>
+      <div class="t"><b>${c.id}</b><label class="hint"><input type="checkbox" ${on ? 'checked' : ''} data-use="${c.id}" title="이 평면을 인식 계산에 포함합니다. 3D에는 3단계 층 구성에 넣은 평면만 보입니다."> 포함</label></div>
       <div class="s num">${w.toFixed(0)}×${h.toFixed(0)}m${p ? ` · 벽 ${p.walls.rects.length + p.walls.cols.length} · 바닥 ${area.toFixed(0)}m²` : ''}</div>
       <div class="s">${how}</div>
       ${p && p.titles && p.titles.length ? `<div class="s hint">도면 주기: ${esc(p.titles.slice(0, 3).join(', '))}</div>` : ''}
@@ -694,7 +694,7 @@ function updateScene(fit) {
     const cap = new THREE.Mesh(g, capG); cap.position.copy(m.position);
     root.add(m, top, ed, cap);
   }
-  $('vstat').textContent = (S.multi && S.bldgs.length > 1 ? `${S.bldgs.length}개 동 · 지금 고치는 동 ${S.bldgs[S.bi] ? S.bldgs[S.bi].name : ''} ${fl.length}개 층` : `${fl.length}개 층`) + ` · 삼각형 ${Math.round(tris).toLocaleString()}`;
+  $('vstat').textContent = S.multi && S.bldgs.length > 1 ? `${S.bldgs.length}개 동 · ${S.bldgs[S.bi] ? S.bldgs[S.bi].name : ''} ${fl.length}개 층` : `${fl.length}개 층`; $('vstat').title = `삼각형 ${Math.round(tris).toLocaleString()}`;
   $('secFloor').innerHTML = fl.map((f, i) => `<option value="${i}">${esc(f.name)} · EL${(f.z / 1000).toFixed(2)}</option>`).join('');
   setSection(SEC.mode, true);
   if (fit) fitView();
@@ -827,7 +827,7 @@ async function loadSample(dIn) {
     S.use = new Set(S.clusters.map(c => c.id));
     S.plans = new Map(d.plans.map(p => [p.id, p])); S.ref = d.ref; S.rows = d.rows; S.typH = d.typH || S.typH;
     S.area = d.area || null; S.areaFile = null; S.roofHint = null; S.context = d.context || null;
-    { const rr = S.rows.find(r => r.name === '옥탑'), pp = rr && S.plans.get(rr.plan), tt = pp && (pp.titles || []).find(t => /옥탑|PH|펜트/.test(t)); S.roofNote = tt ? `옥탑: ${rr.plan} (도면 주기 "${tt}")` : ''; } $('fAreaTxt').textContent = d.area ? '면적표: ' + d.area.name + ' (샘플) · 다른 면적표를 고르려면 누르세요' : '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)'; showArea();
+    { const rr = S.rows.find(r => r.name === '옥탑'), pp = rr && S.plans.get(rr.plan), tt = pp && (pp.titles || []).find(t => /옥탑|PH|펜트/.test(t)); S.roofNote = tt ? `옥탑: ${rr.plan} (도면 주기 "${tt}")` : ''; } $('fAreaTxt').textContent = d.area ? '면적표: ' + d.area.name + ' (샘플)' : '+ 면적표 (선택)'; showArea();
     S.levels = []; S.lvSel = new Set(); addLevels({ list: d.levels, typical: d.typH });
     if (d.bldgs && d.bldgs.length > 1) { S.multi = true; S.bldgs = d.bldgs.map(b => ({ ...b, plans: new Map(b.plans.map(p => [p.id, p])), clusters: [], use: new Set() })); S.bi = d.bi || 0; S.wbi = -1; S.SO = d.SO || null; S.bldgs[S.bi].clusters = S.clusters; }
     else if (!dIn || !dIn.bldgs) { S.multi = false; S.bldgs = []; S.bi = -1; }
@@ -836,9 +836,9 @@ async function loadSample(dIn) {
     $('baseEL').value = d.baseEL; $('slabT').value = d.slabT;
     for (const id of ['s2', 's3', 's4', 'vbar', 'vstat', 'secbar']) $(id).hidden = false; $('empty').hidden = true;
     renderLayers(); setSample(true);
-    $('cardInfo').textContent = `${S.clusters.length}개 자동 분리 · 샘플`;
+    $('cardInfo').textContent = `${S.clusters.length}개 · 샘플`;
     renderCards(); renderRows(); renderBld(); updateScene(true);
-    $('fPlanTxt').innerHTML = '<strong>평면도가 들어 있는 DWG</strong><br><span class="hint">내 도면을 올리면 샘플 대신 그 도면으로 바뀝니다</span>';
+    $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">올리면 샘플 대신 내 도면으로 바뀝니다</span>';
     const fl = floors();
     status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · 내 DWG를 올리면 바뀝니다`);
   } catch (e) { status('샘플을 불러오지 못했습니다'); }
@@ -875,11 +875,11 @@ window.__loadState = async (st, label) => {
     if (S.multi && st.bldgs) st.bldgs.forEach((b, i) => { const t = S.bldgs[i]; if (!t) return; for (const k of ['placeHow', 'fpLocal', 'fpHow', 'baseEL', 'baseHow', 'zOff', 'hNote', 'hSet', 'hidden']) if (b[k] !== undefined) t[k] = b[k]; t.file = null; t.fileName = b.file || ''; });
   }
   S.saved = label || st.name || '';
-  $('sampleNote').textContent = `저장한 작업: ${S.saved} · 층 구성·층고는 바로 고칠 수 있고, 도면을 다시 읽으려면 원본 DWG를 올리세요`;
+  $('sampleNote').textContent = `저장한 작업: ${S.saved}`;
   $('segInfo').textContent = '저장한 작업의 계산 결과(원본 도면은 저장하지 않음)';
-  $('fPlanTxt').innerHTML = '<strong>평면도가 들어 있는 DWG</strong><br><span class="hint">원본 도면을 올리면 저장본 대신 새로 읽습니다</span>';
-  $('blk').innerHTML = '<option>저장된 결과</option>'; $('cardInfo').textContent = `${S.clusters.length}개 자동 분리 · 저장본`;
-  if (S.area) $('fAreaTxt').textContent = '면적표: ' + S.area.name + ' (저장본) · 다른 면적표를 고르려면 누르세요';
+  $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">원본을 올리면 새로 읽습니다</span>';
+  $('blk').innerHTML = '<option>저장된 결과</option>'; $('cardInfo').textContent = `${S.clusters.length}개 · 저장본`;
+  if (S.area) $('fAreaTxt').textContent = '면적표: ' + S.area.name + ' (저장본)';
   if (S.multi) { renderBld(); lockWorkerUi(); }
   renderChk(); updateScene(true);
   status(`저장한 작업 ${S.saved} · ${floors().length}개 층${S.multi ? ` · ${S.bldgs.length}개 동` : ''}`);
@@ -1119,7 +1119,10 @@ function renderChk() {
     if (C) { const m = C.맞춤 || {}; items.push([m.수준 === '정확' ? 'ok' : m.수준 === '대략' ? 'warn' : 'bad', '위치·주변', `${C.대지위치 || A} · ${m.수준 || ''}: ${m.설명 || ''} · 주변 건물 ${ctxCount().b}동 · 필지 ${ctxCount().p}개${m.수준 === '정확' && (C['대지_필지(추정)'] || []).length ? ` · 대지 필지 ${C['대지_필지(추정)'].length}개 확인` : ''}`]); }
     else if (S.sa && S.sa.lot && PARENT && PARENT.siteContext) items.push([S.locBusy ? 'wait' : 'warn', '위치·주변', S.locBusy ? '브이월드에서 주변을 불러오는 중' : (A ? `대지위치 ${A} · [주변 불러오기]를 누르면 주변 건물·필지를 맞춰 올립니다` : '설계개요에서 대지위치를 찾지 못함 · 아래 칸에 지번을 넣으세요')]);
     $('locBox').hidden = !(S.sa && S.sa.lot) || !(PARENT && PARENT.siteContext); if (!$('locBox').hidden && !$('locAddr').value && A) $('locAddr').value = A; }
-  $('chkList').innerHTML = items.map(([st, t, d], i) => `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${I[st]} <b>${i + 1}. ${esc(t)}</b><div class="hint" style="margin-left:18px">${esc(d)}</div></li>`).join('');
+  // 통과(✓)한 항목은 근거를 접어 두고(눌러서 펼침), 확인이 필요한 항목(⚠·✕·○)만 근거를 펼쳐 보임
+  const open = new Set([...$('chkList').querySelectorAll('details[open]')].map(x => x.dataset.k));
+  $('chkList').innerHTML = items.map(([st, t, d], i) => { const head = `${I[st]} <b>${i + 1}. ${esc(t)}</b>`, body = `<div class="hint" style="margin-left:18px">${esc(d)}</div>`;
+    return `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${st === 'ok' ? `<details data-k="${esc(t)}"${open.has(t) ? ' open' : ''}><summary style="cursor:pointer;color:inherit">${head}</summary>${body}</details>` : head + body}</li>`; }).join('');
 }
 
 // ── 위치·주변: 대지위치 + 배치도 대지 경계 → 주변 건물·필지(도면 좌표). jeonin-site 커넥터로 부른다(분석은 만들지 않음)
@@ -1242,7 +1245,7 @@ function onSite(m) {
   applyOvHeights();
   autoLayout();
   const ok = S.bldgs.filter(b => b.place && b.place.ok).length;
-  status(`배치도에서 ${S.bldgs.length}개 동 중 ${ok}개 위치를 맞췄습니다` + (ok < S.bldgs.length ? ' · 못 맞춘 동은 동 목록에 표시' : ''));
+  status(`배치도 위치 ${ok}/${S.bldgs.length}개 동 맞춤`);
   renderBld(); renderChk(); updateScene(true);
 }
 // 위치를 못 찾은 동은 맞춘 동들 오른쪽에 나란히
@@ -1283,7 +1286,7 @@ function startMulti(plans, site, keepWorker) {
   S.bldgs = plans.map(f => ({ name: bNameOf(f.name), file: f, place: null }));
   S.areaFile = null; S.levels = []; S.setLevel = false; S.setArea = false; S.typH = 4.5;
   const pn = $('projName').value.trim(); S.name = pn || '여러 동 배치';
-  $('fAreaTxt').textContent = '면적표 DWG 추가 (여러 동일 때는 아직 쓰지 않음)'; $('fLevelTxt').textContent = '단면도 DWG 추가 (여러 동일 때는 아직 쓰지 않음 · 층고는 표에서)';
+  $('fAreaTxt').textContent = '면적표 · 여러 동은 아직 안 씀'; $('fLevelTxt').textContent = '단면도 · 여러 동은 아직 안 씀(층고는 표에서)';
   nextB(0);
 }
 // 폴더째 받은 DWG: 파일 이름으로 평면도·단면도·면적표를 나눈다
@@ -1322,9 +1325,9 @@ window.__openDwgSet = files => {
   const names = new Set(pc.map(x => bNameOf(x.f.name)));
   const isDong = x => /동$/.test(bNameOf(x.f.name)), floorOnly = pc.filter(x => !isDong(x) && FLOOR_SHEET.test(x.f.name.normalize('NFC')));
   if (pc.length > 1 && names.size === pc.length && !floorOnly.length) pc.forEach(x => { x.role = 'plan'; });
-  const splitNote = pc.length > 1 && names.size === pc.length && floorOnly.length ? `${floorOnly.map(x => x.f.name).join(', ')}: 이름에 동 이름 없이 층만 적혀 있어 다른 동으로 나누지 않았습니다(같은 건물의 층 도면으로 봄). 다른 동이면 목록에서 평면도로 바꿔 주세요. ` : '';
+  const splitNote = pc.length > 1 && names.size === pc.length && floorOnly.length ? `${floorOnly.map(x => x.f.name).join(', ')}: 동 이름 없이 층만 있어 같은 건물로 봄(다른 동이면 평면도로 바꾸세요). ` : '';
   const nPlan = S.set.filter(x => x.role === 'plan').length;
-  S.setNote = (miss.length ? `이름으로 확실히 고를 수 없어 비워 둔 것: ${miss.join(', ')} · 목록에서 직접 골라 주세요. ` : '') + splitNote + (nPlan > 1 ? `평면도 ${nPlan}개를 동별로 읽어 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 함께 세웁니다(여러 동일 때 단면도·면적표는 아직 쓰지 않음). ` : '') + (nDup ? `같은 이름의 DWG가 있는 DXF ${nDup}개는 사본이라 건너뛰었습니다.` : '');
+  S.setNote = (miss.length ? `못 고른 것: ${miss.join(', ')} · 목록에서 골라 주세요. ` : '') + splitNote + (nPlan > 1 ? `평면도 ${nPlan}개 → 동별로 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 세움(단면도·면적표는 아직 안 씀). ` : '') + (nDup ? `DWG 사본인 DXF ${nDup}개 건너뜀.` : '');
   renderSet();
   if (S.set.some(x => x.role === 'plan')) runSet(); else status('평면도로 쓸 DWG를 목록에서 고른 뒤 [이 구성으로 다시 읽기]를 누르세요');
 };
@@ -1332,7 +1335,11 @@ function renderSet() {
   $('setBox').hidden = !S.set || !S.set.length; if (!S.set) return;
   const ord = { ov: 0, site: 1, plan: 2, level: 3, area: 4, elev: 5, fin: 6, skip: 7 };
   S.set.sort((a, b) => ord[a.role] - ord[b.role] || a.f.name.localeCompare(b.f.name, 'ko'));
-  $('setTbl').innerHTML = S.set.map((x, i) => `<tr><td style="padding:2px 4px;word-break:break-all${x.role !== 'skip' ? ';font-weight:600' : ';color:var(--mut)'}">${esc(x.f.name)} <span class="hint">${(x.f.size / 1e6).toFixed(1)}MB</span></td><td style="width:96px"><select data-si="${i}" style="min-height:28px;padding:2px 4px;font-size:12px">${Object.entries(ROLE_NAME).map(([k, v]) => `<option value="${k}"${k === x.role ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('') + (S.setNote ? `<tr><td colspan="2" class="hint" style="padding-top:4px">${esc(S.setNote)}</td></tr>` : '');
+  const wasOpen = !!$('setTbl').querySelector('details[open]');
+  const row = (x, i) => `<tr><td style="padding:2px 4px;word-break:break-all${x.role !== 'skip' ? ';font-weight:600' : ';color:var(--mut)'}">${esc(x.f.name)} <span class="hint">${(x.f.size / 1e6).toFixed(1)}MB</span></td><td style="width:96px"><select data-si="${i}" style="min-height:28px;padding:2px 4px;font-size:12px">${Object.entries(ROLE_NAME).map(([k, v]) => `<option value="${k}"${k === x.role ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`;
+  const tb = rs => `<table style="width:100%;font-size:12px;border-collapse:collapse">${rs.map(([x, i]) => row(x, i)).join('')}</table>`;
+  const all = S.set.map((x, i) => [x, i]), used = all.filter(([x]) => x.role !== 'skip'), skip = all.filter(([x]) => x.role === 'skip');
+  $('setTbl').innerHTML = tb(used) + (skip.length ? `<details style="margin-top:4px"${wasOpen ? ' open' : ''}><summary class="hint" style="cursor:pointer">사용 안 함 ${skip.length}개</summary>${tb(skip)}</details>` : '') + (S.setNote ? `<p class="hint" style="margin-top:4px">${esc(S.setNote)}</p>` : '');
   $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
 }
 function runSet() {
@@ -1347,8 +1354,8 @@ function runSet() {
   resetWorker();
   S.areaFile = null; S.levels = []; S.setLevel = !!level; S.setArea = !!area;
   if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; });
-  else $('fAreaTxt').textContent = '면적표 DWG 추가 (면적 산출근거표 · 구획 색과 층 구성, 선택)';
-  $('fLevelTxt').textContent = level ? '레벨 도면: ' + level.name : '단면도 DWG 추가 (층고 레벨 읽기, 선택)';
+  else $('fAreaTxt').textContent = '+ 면적표 (선택)';
+  $('fLevelTxt').textContent = level ? '단면도: ' + level.name : '+ 단면도 (선택)';
   openFile(plan, 'plan');
   if (level) openFile(level, 'level');
 }
