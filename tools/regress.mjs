@@ -54,7 +54,7 @@ await page.evaluate(async names => {
 let last = '', same = 0, sum = null;
 while (Date.now() - t0 < timeout) {
   await page.waitForTimeout(1000);
-  const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && (window.__S.multiLoading || window.__S.siteBusy || window.__S.ovBusy)), s: JSON.stringify(window.__summary()) }));
+  const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && (window.__S.multiLoading || window.__S.siteBusy || window.__S.ovBusy || window.__S.docBusy)), s: JSON.stringify(window.__summary()) }));
   if (!st.busy && st.s === last && JSON.parse(st.s).plans > 0) { if (++same >= 5) { sum = JSON.parse(st.s); break; } } else same = 0;
   last = st.s;
 }

@@ -76,7 +76,7 @@ export function defaultBlock(cands) {
 }
 
 // 결과: 선분(평평한 배열) + 레이어 번호, 닫힌 폴리라인 목록
-export function flattenBlock(ix, rootName) {
+export function flattenBlock(ix, rootName, opt = {}) {
   const root = ix.blocks.get(rootName);
   const ents0 = root ? root.entities || [] : ix.db.entities;
   const layerIds = new Map(), layerNames = [];
@@ -132,7 +132,7 @@ export function flattenBlock(ix, rootName) {
         if (p && raw && raw.length <= 40) { const q = ap(m, p.x, p.y); texts.push({ t: raw, x: q[0], y: q[1], l: lid(lay) }); }
         continue;
       }
-      if (SKIP.has(t)) continue;
+      if (SKIP.has(t) || opt.textOnly) continue;
       const L = lid(lay);
       const mm = flip ? mul(m, MIRX) : m;
       if (t === 'LINE') push(m, [[e.startPoint.x, e.startPoint.y], [e.endPoint.x, e.endPoint.y]], L, false);
@@ -628,6 +628,72 @@ export function extractLevels(ix) {
   for (let i = 1; i < list.length; i++) { const d = Math.round((list[i].v - list[i-1].v) * 100) / 100; if (d >= 2.4 && d <= 6) diffs.set(d, (diffs.get(d) || 0) + 1); }
   let typ = null, tc = 0; for (const [d, c] of diffs) if (c > tc) { tc = c; typ = d; }
   return { list, typical: typ };
+}
+
+// ───────── 7-1. 입면도·마감도면 글자 ─────────
+// 층 이름 글자 → 층 번호(지하 -N, 지상 N, 옥탑 99(옥탑 2층은 100), 지붕·옥상 150). 층 이름만 있는 글자일 때만 인정
+export function floorNo(s) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim().replace(/\s*(?:층\s*)?(?:바닥|레벨|LEVEL)$/i, m => /층/.test(m) ? '층' : '');
+  let m;
+  if ((m = /^지하\s*(\d{1,2})\s*층$/.exec(t))) return -m[1];
+  if ((m = /^(?:지상\s*)?(\d{1,3})\s*층$/.exec(t))) return +m[1] || null;
+  if ((m = /^B\s*(\d{1,2})\s*(?:F|FL|층)?$/i.exec(t))) return -m[1];
+  if ((m = /^(\d{1,3})\s*(?:F|FL)$/i.exec(t))) return +m[1] || null;
+  if ((m = /^(?:옥탑|PH)\s*(\d)?\s*층?$/i.exec(t))) return m[1] ? 98 + +m[1] : 99;
+  if (/^(?:지붕|옥상|ROOF|RF)\s*층?$/i.test(t)) return 150;
+  return null;
+}
+const LV_TOKEN = /(?:^|[^A-Z가-힣])((?:E\.?L|F\.?L|S\.?L)\s*\.?\s*:?\s*)([+\-±]?)\s*([\d,]+(?:\.\d+)?)/gi;
+// 입면도(또는 단면도) 층 레벨: "지상 3층 FL±0" 같은 층 이름과 가까운 "EL+21.20" 레벨 글자를 짝지어 층별 레벨을 만든다.
+// 짝은 서로 가장 가까운 것끼리, 그중 놓인 방향·거리(오프셋)가 가장 많이 겹치는 것만 쓴다(도면마다 글자 크기·배치가 달라도 됨).
+export function elevLevels(texts) {
+  const lab = [], val = [], same = [];
+  for (const t of texts) {
+    const s = String(t.t || '').trim(); if (!s || s.length > 40) continue;
+    const toks = []; let m; LV_TOKEN.lastIndex = 0;
+    while ((m = LV_TOKEN.exec(s))) { let v = parseFloat(m[3].replace(/,/g, '')); if (!isFinite(v)) continue; if (m[2] === '-') v = -v; if (Math.abs(v) > 1000) v /= 1000; toks.push({ v: Math.round(v * 100) / 100, a: m.index, b: m.index + m[0].length }); }
+    const rest = toks.length ? toks.reduceRight((r, k) => r.slice(0, k.a) + ' ' + r.slice(k.b), s).replace(/[()\[\]:,]/g, ' ').trim() : s;
+    const k = floorNo(rest);
+    if (k != null && toks.length) same.push({ k, v: toks[0].v, x: t.x, y: t.y });
+    if (k != null && toks.every(q => q.v === 0)) lab.push({ k, x: t.x, y: t.y });
+    else if (toks.length === 1 && !rest.replace(/[\s.m]/gi, '')) val.push({ v: toks[0].v, x: t.x, y: t.y });
+  }
+  const pairs = [];
+  if (lab.length && val.length) {
+    const near = (p, Q) => { let bi = -1, bd = Infinity; for (let i = 0; i < Q.length; i++) { const d = Math.hypot(Q[i].x - p.x, Q[i].y - p.y); if (d < bd) { bd = d; bi = i; } } return bi; };
+    const mut = [];
+    for (let i = 0; i < lab.length; i++) { const j = near(lab[i], val); if (j >= 0 && near(val[j], lab) === i) mut.push({ k: lab[i].k, v: val[j].v, dx: val[j].x - lab[i].x, dy: val[j].y - lab[i].y, x: lab[i].x, y: lab[i].y }); }
+    let best = null, bn = 0;
+    for (const p of mut) { const r = Math.hypot(p.dx, p.dy) * 0.25 + 1; const n = mut.filter(q => Math.hypot(q.dx - p.dx, q.dy - p.dy) <= r).length; if (n > bn) { bn = n; best = p; } }
+    if (best && bn >= 3) { const r = Math.hypot(best.dx, best.dy) * 0.25 + 1; for (const p of mut) if (Math.hypot(p.dx - best.dx, p.dy - best.dy) <= r) pairs.push(p); }
+  }
+  // 층 이름과 같은 글자 안의 레벨: 모두 ±0이면 "그 층 바닥 기준 ±0" 표기라서 절대 레벨로 쓰지 않는다
+  const sameUse = same.filter(p => p.v !== 0).length >= 2 ? same : [];
+  const all = pairs.length >= sameUse.length ? pairs : sameUse;
+  const by = new Map(); for (const p of all) { const c = by.get(p.k) || new Map(); c.set(p.v, (c.get(p.v) || 0) + 1); by.set(p.k, c); }
+  let fl = [...by].map(([k, c]) => { let v = null, n = 0, tot = 0; for (const [u, m] of c) { tot += m; if (m > n) { n = m; v = u; } } return { k, v, c: n, tot }; }).sort((a, b) => a.k - b.k);
+  // 위층일수록 높아야 함: 어긋나는 층은 뺀다(가장 긴 증가 수열)
+  const L = fl.map(() => 1), P = fl.map(() => -1);
+  for (let i = 0; i < fl.length; i++) for (let j = 0; j < i; j++) if (fl[j].v < fl[i].v && L[j] + 1 > L[i]) { L[i] = L[j] + 1; P[i] = j; }
+  let e = L.indexOf(Math.max(0, ...L)); const keep = []; while (e >= 0) { keep.unshift(fl[e]); e = P[e]; }
+  fl = keep;
+  if (fl.length < 3 || !fl.some(f => f.k >= 1 && f.k < 99)) return null;
+  return { floors: fl.map(f => ({ k: f.k, v: f.v, c: f.c })), pairs: all.length, dropped: by.size - fl.length };
+}
+// 마감표·입면도·창호도 글자에서 외부 마감·창호 종류 문구를 모은다(참고 표시용, 계산에는 안 씀)
+export function docNotes(texts) {
+  const ext = new Map(), win = new Map();
+  const add = (M, s) => { const k = s.replace(/[\s()\[\]:]/g, ''); if (!M.has(k)) M.set(k, { s, n: 0 }); M.get(k).n++; };
+  const MAT = /페인트|도장|도료|타일|석재|화강석|대리석|판넬|패널|커튼\s*월|유리|콘크리트|노출|벽돌|금속|알루미늄|징크|사이딩|스터코|뿜칠|방습벽|루버|복합|ALC|압출|시멘트|CURTAIN|PANEL|PAINT|STONE/i;
+  for (const t of texts) {
+    let s = String(t.t || '').replace(/\s+/g, ' ').trim(); if (s.length < 3 || s.length > 40 || /^(\d+[.)]|[-*※])\s*/.test(s)) continue;
+    s = s.replace(/^\((.*)\)$/, '$1').trim();
+    if (/외벽|외부|외장|커튼\s*월|CURTAIN\s*WALL/i.test(s) && MAT.test(s) && !/내부|창호|단열|면적|높이|설계|선$|THK\s*\d+\s*\(|\d+\s*(?:CL|LE)\s*\+/i.test(s) && !/(은|는|을|를|에는|반드시|시)$/.test(s)) add(ext, s);
+    if (/(알루미늄|AL\b|합성수지|PVC|철제|강제|스틸|STL|ABS|목재|시스템|커튼\s*월|C\/W)/i.test(s) && /(창|문|도어|DOOR|WINDOW|커튼\s*월|C\/W)(\s*\(|$)/i.test(s) && !/보강|철판|철물|손잡이/.test(s)) add(win, s.replace(/\s*\(.*$/, ''));
+    if (/\d+\s*(?:CL|LE|LOW-?E|PL)\s*\+\s*\d+\s*(?:A|AIR|AR)/i.test(s)) add(win, s.replace(/^.*?:\s*/, '') + ' 유리');
+  }
+  const top = M => [...M.values()].sort((a, b) => b.n - a.n).slice(0, 8).map(x => x.s);
+  return { ext: top(ext), win: top(win) };
 }
 
 // ───────── 8. 삼각형 메시 ─────────

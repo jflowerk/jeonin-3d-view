@@ -54,6 +54,15 @@ self.onmessage = async ev => {
       ix = x;
       const cands = C.blockCandidates(ix);
       post('opened', { cands: cands.slice(0, 60), def: C.defaultBlock(cands), levels, ms: Math.round(performance.now() - t0) });
+    } else if (m.type === 'doc') {
+      // 입면도·마감도면: 글자만 펼쳐(선은 건너뜀) 층 레벨과 외부 마감·창호 문구를 읽는다
+      await getLib();
+      const t0 = performance.now();
+      let r = { name: m.name, role: m.role, lv: null, notes: { ext: [], win: [] } };
+      try { const dx = parse(m.buf, m.name), F = C.flattenBlock(dx, '*Model_Space', { textOnly: true });
+        r = { ...r, lv: m.role === 'elev' ? C.elevLevels(F.texts) : null, notes: C.docNotes(F.texts), nText: F.texts.length }; }
+      catch (e) { r.err = String(e && e.message || e); }
+      post('doc', { ...r, ms: Math.round(performance.now() - t0) });
     } else if (m.type === 'area') {
       await getLib();
       say(`면적표 ${m.name} 읽는 중`);
