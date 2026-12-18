@@ -262,7 +262,9 @@ worker.onmessage = ev => {
   else if (m.type === 'area') onArea(m);
   else if (m.type === 'site') onSite(m);
   else if (m.type === 'overview') { S.ov = m.ov; S.ovBusy = false; renderChk(); singleSite(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
-  else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`); }
+  else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); S.secLv = m.levels; addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`);
+    // 면적표로 층을 이미 묶었으면(단면도가 늦게 온 경우) 단면도 레벨로 층고를 다시 계산
+    if (S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); } }
 };
 
 // 읽는 중에 다시 읽기를 누르면 이전 작업을 끊고 새로 시작(큰 파일에 붙잡혀 멈춘 것처럼 보이는 것 방지)
@@ -304,7 +306,7 @@ function openFile(f, role) {
   });
 }
 // 여러 파일·폴더: 이름으로 역할을 나눠 읽는다(메이커의 폴더 불러오기와 같은 흐름)
-const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); Object.assign(S, { setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
+const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); Object.assign(S, { secLv: null, setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
 $('fPlan').onchange = e => openMany(e.target.files);
 $('fDir').onchange = e => { openMany(e.target.files); e.target.value = ''; };
 // 도면 폴더 연결: 먼저 폴더에 있어야 할 도면 종류를 보여 주고, 확인하면 폴더 선택 창
@@ -388,7 +390,7 @@ function onOpened(m) {
   progSet('plan', 'done', `${(m.ms / 1000).toFixed(1)}초`);
   $('s2').hidden = false;
   $('blk').innerHTML = m.cands.map(c => `<option value="${esc(c.name)}"${c.name === m.def ? ' selected' : ''}>${esc(c.name === '*Model_Space' ? '모델 공간 전체' : c.name)} · ${c.count}개 객체</option>`).join('');
-  S.levels = []; addLevels(m.levels);
+  S.levels = []; addLevels(m.levels); if (S.secLv) addLevels(S.secLv);   // 단면도가 먼저 읽혔으면 그 레벨을 지우지 않음
   status(`읽기 완료 ${(m.ms / 1000).toFixed(1)}초 · 블록을 푸는 중`, true);
   worker.postMessage({ type: 'block', name: m.def });
 }
@@ -1182,7 +1184,7 @@ function singleChk() {
   // 높이(지상 1층 바닥 ~ 옥탑 제외 최상층 위)
   { const g = fl.find(f => !isB(f.name)), tops = fl.filter(f => !isB(f.name) && !isTop(f.name)), last = tops[tops.length - 1];
     const h = g && last ? (last.z + last.h - g.z) / 1000 : 0, all = g && fl.length ? (fl[fl.length - 1].z + fl[fl.length - 1].h - g.z) / 1000 : 0;
-    const lv = S.levels && S.levels.length, hasLv = (S.setRoles || []).some(x => x.r === 'level'), oh = o && o.height;
+    const lv = S.levels && S.levels.length, hasLv = (S.setRoles || []).some(x => x.r === 'level') && !!(S.secLv && S.secLv.list && S.secLv.list.length), oh = o && o.height;
     const st = !oh ? 'warn' : hasLv ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 ? 'ok' : 'warn') : 'warn';
     out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (hasLv ? ' · 층고는 단면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')]); }
   return out;
@@ -1423,7 +1425,7 @@ function startMulti(plans, site, keepWorker) {
   if (!keepWorker) resetWorker();
   S.multi = true; S.multiLoading = true; S.reloadOne = false; S.siteFile = site || null; S.siteBd = null; S.SO = null;
   S.bldgs = plans.map(f => ({ name: bNameOf(f.name), file: f, place: null }));
-  S.areaFile = null; S.levels = []; S.setLevel = false; S.setArea = false; S.typH = 4.5;
+  S.areaFile = null; S.levels = []; S.secLv = null; S.setLevel = false; S.setArea = false; S.typH = 4.5;
   const pn = $('projName').value.trim(); S.name = pn || '여러 동 배치';
   $('fAreaTxt').textContent = '면적표 · 여러 동은 아직 안 씀'; $('fLevelTxt').textContent = '단면도 · 여러 동은 아직 안 씀(층고는 표에서)';
   nextB(0);
@@ -1493,7 +1495,7 @@ function runSet() {
   resetWorker();
   S.siteFile = get('site') || null; S.siteSent = false; S.siteBusy = !!S.siteFile; S.siteLv = null; S.place1 = null; S.ovBusy = !!S.ovFile;
   if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf]));
-  S.areaFile = null; S.levels = []; S.setLevel = !!level; S.setArea = !!area;
+  S.areaFile = null; S.levels = []; S.secLv = null; S.setLevel = !!level; S.setArea = !!area;
   if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; });
   else $('fAreaTxt').textContent = '+ 면적표 (선택)';
   $('fLevelTxt').textContent = level ? '단면도: ' + level.name : '+ 단면도 (선택)';
