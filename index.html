@@ -312,6 +312,7 @@ function showArea() {
   const el = $('areaInfo'); if (!S.area) { el.hidden = true; return; }
   el.hidden = false;
   el.innerHTML = `면적표 <b>${esc(S.area.name)}</b><br>` + S.area.groups.map(g => `${esc(g.lo === g.hi ? floorKeyOf(g) : floorKeyOf(g) + '~' + floorKeyOf({ lo: g.hi }))} → ${g.plan} · 구획 ${g.pieces.length}`).join('<br>')
+    + Object.entries(S.baseSlab || {}).filter(([, v]) => v.note).map(([k, v]) => `<br>지하 바닥 ${esc(k.split('|')[0])}: ${esc(v.note)}`).join('')
     + (S.roofNote ? `<br>${esc(S.roofNote)} · 면적표에는 없음` : '')
     + (S.roofHint && !S.rows.some(r => r.plan === S.roofHint) ? `<br><span class="warn">${S.roofHint}: 어느 층에도 안 쓰인 작은 코어 평면입니다(옥탑 주기는 못 찾음).</span> <button id="roofAdd" style="min-height:26px;padding:2px 8px">옥탑으로 추가</button>` : '');
   const rb = $('roofAdd'); if (rb) rb.onclick = () => { S.rows.push({ name: '옥탑', plan: S.roofHint, rep: 1, h: 3.5, area: null }); S.roofNote = `옥탑: ${S.roofHint} (직접 추가 · 층고 확인 필요)`; S.roofHint = null; renderRows(); updateScene(); showArea(); };
@@ -597,9 +598,24 @@ function roofsOfB(B, bfl) {
 function originB(B) { const p = B.plans.get(B.ref) || [...B.plans.values()][0]; return [p.box.x0 + p.shift.dx, p.box.y0 + p.shift.dy]; }
 function origin() { return originB(S); }
 // 층 바닥 외곽: 면적표가 있으면 면적표 구획을 합친 외곽, 없으면 벽으로 추정한 외곽
+// 지하층: 면적표 구획은 바닥면적에 드는 실만 그려 드라이에어리어·옹벽과 외벽 사이·부벽 사이·램프가 빠짐
+// → 실제 슬래브에 가깝게 면적표 외곽 ∪ 구조벽 외곽. 벽 외곽이 면적표의 1.5배를 넘으면(벽 외곽을 못 믿음) 합치지 않음
+function baseSlab(B, planId, area, outline) {
+  if (!(B.rows || []).some(r => r.plan === planId && r.area === area && isBase({ name: r.name }))) return outline;
+  const k = planId + '|' + area; B.baseSlab = B.baseSlab || {}; if (B.baseSlab[k]) return B.baseSlab[k].polys;
+  const A = P => P.reduce((t, q) => t + Math.abs(polyArea(q)), 0), wall = (B.plans.get(planId) || {}).slabs || [];
+  let polys = outline, note = '';
+  try {
+    const u = C.polyUnion(outline, wall), big = u.reduce((m, q) => Math.abs(polyArea(q)) > Math.abs(polyArea(m)) ? q : m, u[0]), sg = Math.sign(polyArea(big));
+    const outer = u.filter(q => Math.sign(polyArea(q)) === sg && Math.abs(polyArea(q)) >= 1e6), a0 = A(outline), a1 = A(outer);
+    if (outer.length && a1 > a0 + 1e6 && a1 <= a0 * 1.5) { polys = outer; note = `+${((a1 - a0) / 1e6).toFixed(0)}㎡ (구조벽 외곽 합침)`; }
+    else if (a1 > a0 * 1.5) note = '구조벽 외곽이 면적표보다 너무 커서 면적표 외곽만 씀';
+  } catch (e) { polys = outline; }
+  B.baseSlab[k] = { polys, note }; return polys;
+}
 function slabsOfB(B, planId, area) {
   const g = area != null && B.area ? B.area.groups[area] : null;
-  if (g && g.plan === planId && g.outline && g.outline.length) return g.outline;
+  if (g && g.plan === planId && g.outline && g.outline.length) return baseSlab(B, planId, area, g.outline);
   const p = B.plans.get(planId), sl = p.slabs;
   if (!S.multi) return sl;
   // 매스 외곽(큰 것부터): ① 배치도에 그려진 그 동 외곽(설계개요 건축면적과 3% 안) ② 사각형에 가까우면(95% 이상) 사각형 · 부분 층은 평면 그대로
@@ -668,6 +684,7 @@ function geoFor(planId, h, slabT, area, B = S, bk = '') {
 }
 function updateScene(fit) {
   if (!S.plans.size) return;
+  S.baseSlab = {}; (S.bldgs || []).forEach(b => { b.baseSlab = {}; });
   roofGeo.forEach(g => g.dispose()); roofGeo = [];
   geoCache.forEach(g => { g.w.dispose(); g.s.dispose(); g.e.dispose(); g.we.dispose(); g.gl.dispose(); g.ml.dispose(); g.bl && g.bl.dispose(); }); geoCache.clear();
   scene.remove(root); root = new THREE.Group(); scene.add(root);
@@ -723,6 +740,7 @@ function updateScene(fit) {
   $('vstat').textContent = S.multi && S.bldgs.length > 1 ? `${S.bldgs.length}개 동 · ${S.bldgs[S.bi] ? S.bldgs[S.bi].name : ''} ${fl.length}개 층` : `${fl.length}개 층`; $('vstat').title = `삼각형 ${Math.round(tris).toLocaleString()}`;
   $('secFloor').innerHTML = fl.map((f, i) => `<option value="${i}">${esc(f.name)} · EL${(f.z / 1000).toFixed(2)}</option>`).join('');
   setSection(SEC.mode, true);
+  if (S.area) showArea();
   if (fit) fitView();
 }
 function fitView() {
