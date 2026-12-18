@@ -627,13 +627,13 @@ function siteMap() {
   const c = Math.cos(-P.rot), s = Math.sin(-P.rot), o = origin();
   return q => { const x = q[0] - P.tx, y = q[1] - P.ty; return [(c * x - s * y - o[0]) / 1000, (s * x + c * y - o[1]) / 1000]; };
 }
-function levelSprite(t) {
+function levelSprite(t, h = 2.2) {
   const cv = document.createElement('canvas'), g = cv.getContext('2d'), fs = 44; g.font = `600 ${fs}px "Space Grotesk","Noto Sans KR",sans-serif`;
   const w = Math.ceil(g.measureText(t).width) + 24; cv.width = w; cv.height = fs + 20;
   g.fillStyle = 'rgba(255,255,255,.88)'; g.strokeStyle = 'rgba(224,102,27,.9)'; g.lineWidth = 3; g.beginPath(); g.roundRect(1.5, 1.5, w - 3, fs + 17, 10); g.fill(); g.stroke();
   g.font = `600 ${fs}px "Space Grotesk","Noto Sans KR",sans-serif`; g.fillStyle = '#9a3f0c'; g.textBaseline = 'middle'; g.fillText(t, 12, (fs + 20) / 2 + 2);
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false })); sp.renderOrder = 10; const h = 2.2; sp.scale.set(h * w / (fs + 20), h, 1); return sp;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false })); sp.renderOrder = 10; sp.scale.set(h * w / (fs + 20), h, 1); return sp;
 }
 function glZ(fl) { const g = fl.find(f => !isBase(f)); return g ? g.z / 1000 : 0; }
 const SEC = { mode: 'off', flip: false, v: 0, plane: new THREE.Plane(), bb: null };
@@ -803,8 +803,10 @@ function updateScene(fit) {
     const fm = new THREE.Mesh(fg, matLot); fm.position.z = z; fm.renderOrder = 4;
     const lm = new THREE.Line(lg, matLotE); lm.renderOrder = 5;
     root.add(fm, lm);
-    const pts = (S.siteLv && S.siteLv.pts) || [];
-    for (const l of pts) { const [x, y] = toScene([l.x, l.y]), sp = levelSprite(l.v.toFixed(2)); sp.position.set(x, y, gl + 1.2); root.add(sp); siteGeo.push(sp.material.map, sp.material); }
+    const pts = (S.siteLv && S.siteLv.pts) || [], lx = lot.map(q => q[0]), ly = lot.map(q => q[1]);
+    // 숫자 높이: 대지가 넓을수록 크게(대지 대각선의 1/55, 최소 2.2m)
+    const lh = Math.max(2.2, Math.hypot(Math.max(...lx) - Math.min(...lx), Math.max(...ly) - Math.min(...ly)) / 55);
+    for (const l of pts) { const [x, y] = toScene([l.x, l.y]), sp = levelSprite(l.v.toFixed(2), lh); sp.position.set(x, y, gl + lh * 0.6); root.add(sp); siteGeo.push(sp.material.map, sp.material); }
   }
   if (showG && !SEC.bb.isEmpty()) {
     const b = gbb, pad = 25, zb = Math.min(b.min.z, gl) - 3, hgt = gl - zb;
