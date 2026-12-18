@@ -21,6 +21,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans KR
 header{background:var(--cob);color:#fff;padding:12px max(3vw,16px);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
 header .sub{opacity:.8;font-size:13px}
+#expBar{display:flex;gap:6px;align-items:center;position:relative}#expBar[hidden]{display:none}
+#expBar button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#expBar button:hover{background:rgba(255,255,255,.14)}#expBar #dlZip{background:#fff;color:var(--cob);border-color:#fff;font-weight:600}
+#expHelp summary{list-style:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:50%;width:28px;height:28px;display:grid;place-items:center;font-size:13px}#expHelp summary::-webkit-details-marker{display:none}
+#expHelp .pop{position:absolute;right:0;top:40px;width:360px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:13px;z-index:20}#expHelp .pop p{margin:8px 0 0}
 #status{margin-left:auto;font-size:13px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:6px;max-width:100%}
 main{display:grid;grid-template-columns:380px minmax(0,1fr);min-height:calc(100vh - 52px)}
 aside{border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:14px;background:var(--bg)}
@@ -78,6 +82,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,label.file:focus-w
 .empty strong{display:block;color:var(--ink);font-size:20px;font-family:"Space Grotesk","Noto Sans KR";margin-bottom:6px}
 .cardsHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:14px max(2vw,14px) 4px}
 .cardsHead h2{font-size:16px;margin:0}
+/* 층별 평면 접기: 목록을 숨기고 3D가 남은 높이를 다 씀 */
+.right.cardsOff #cards{display:none}
+.right.cardsOff>.viewer{flex:1 1 auto;height:auto}
 #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;padding:10px max(2vw,14px) 24px}
 .card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
 .card.off{opacity:.45}
@@ -104,12 +111,16 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
   .right{overflow-y:auto;overscroll-behavior:contain;min-height:0}
   .right>.viewer{position:sticky;top:0;z-index:3;flex:none}
 }
-@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line);order:2}.right{order:1}.viewer{height:52vh}}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line);order:2}.right{order:1}.viewer{height:52vh}.right.cardsOff>.viewer{height:80vh}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">DWG 파일을 올려주세요</span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">DWG 파일을 올려주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업용 Ruby(.rb)와 Collada(.dae)">zip 받기</button><button id="cpRb" title="Ruby 스크립트를 클립보드로 복사">Ruby 복사</button><button id="dlState" title="층 구성·체크리스트에서 고친 값까지 저장. 원본 도면은 들어가지 않음">작업 저장</button><details id="expHelp"><summary title="스케치업에서 여는 방법">?</summary><div class="pop"><b>스케치업에서 여는 방법</b>
+      <p><b>방법 A · Ruby(권장)</b> zip을 풀고 스케치업 [창] → [Ruby 콘솔]에서 아래처럼 입력합니다. 층마다 컴포넌트로 들어가고 '매스_벽', '매스_슬래브' 태그가 붙습니다.</p>
+      <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
+      <p><b>방법 B · DAE</b> [파일] → [가져오기]에서 .dae를 고릅니다. 단위는 mm로 들어갑니다.</p>
+    </div></details></span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
 <div class="prog" id="prog"></div>
 <main>
 <aside>
@@ -188,15 +199,8 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
   </section>
 
   <section class="step" id="s4" hidden>
-    <h2><b>4</b>스케치업으로 내보내기</h2>
-    <div class="row"><button id="dlZip" class="pri">zip 받기 (.rb + .dae)</button><button id="cpRb">Ruby 복사</button><button id="dlState" title="층 구성·체크리스트에서 고친 값까지 저장. 원본 도면은 들어가지 않음">작업 저장 (.json)</button></div>
-    <div id="propBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button id="toProp" class="pri">제안 장표·조감으로 보내기</button><p class="hint">층 외곽·벽(중심선+두께)·층 레벨·그리드를 [도면 장표]와 [3D 조감] 탭으로 넘깁니다.</p></div>
-    <p class="hint" id="expMsg"></p>
-    <details><summary>스케치업에서 여는 방법</summary>
-      <p><b>방법 A · Ruby(권장)</b> zip을 풀고 스케치업 [창] → [Ruby 콘솔]에서 아래처럼 입력합니다. 층마다 컴포넌트로 들어가고 '매스_벽', '매스_슬래브' 태그가 붙습니다.</p>
-      <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
-      <p><b>방법 B · DAE</b> [파일] → [가져오기]에서 .dae를 고릅니다. 단위는 mm로 들어갑니다.</p>
-    </details>
+    <h2><b>4</b>장표·조감으로 보내기</h2>
+    <div id="propBox" hidden><button id="toProp" class="pri">제안 장표·조감으로 보내기</button><p class="hint">층 외곽·벽(중심선+두께)·층 레벨·그리드를 [도면 장표]와 [3D 조감] 탭으로 넘깁니다.</p></div>
   </section>
 </aside>
 
@@ -208,7 +212,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
     <div class="vstat num" id="vstat" hidden></div>
   </div>
-  <div class="cardsHead"><h2>층별 평면 <span class="hint" id="cardInfo" style="font-weight:400"></span></h2><div class="row"><label class="hint" for="refSel">정렬 기준</label><select id="refSel" style="width:auto"></select></div></div>
+  <div class="cardsHead"><h2>층별 평면 <span class="hint" id="cardInfo" style="font-weight:400"></span></h2><div class="row"><label class="hint" for="refSel">정렬 기준</label><select id="refSel" style="width:auto"></select><button id="cardsTog" title="층별 평면 목록을 접어 3D를 크게 봅니다">접기 ▾</button></div></div>
   <div id="cards"></div>
 </div>
 </main>
@@ -451,7 +455,7 @@ function onBuilt(m) {
   }
   progSet('walls', 'done', `평면 ${m.plans.length}개`);
   if (S.areaFile) sendArea();
-  $('s3').hidden = false; $('s4').hidden = false; $('vbar').hidden = false; $('secbar').hidden = false; $('empty').hidden = true; $('vstat').hidden = false;
+  $('s3').hidden = false; $('s4').hidden = window.parent === window; $('expBar').hidden = false; $('vbar').hidden = false; $('secbar').hidden = false; $('empty').hidden = true; $('vstat').hidden = false;
   renderCards(); renderRows(); updateScene(true);
   const n = m.plans.reduce((s, p) => s + p.walls.rects.length + p.walls.cols.length, 0);
   status(`평면 ${m.plans.length}개 · 벽 ${n.toLocaleString()}개 인식 · 층 구성을 확인하세요`);
@@ -708,6 +712,11 @@ function fitView() {
 const tog = (id, f) => $(id).onclick = () => { f(); $(id).classList.toggle('on'); updateScene(); };
 tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vExp', () => explode = !explode);
 $('vFit').onclick = fitView;
+// 층별 평면 목록 접기·펼치기(다음에 열 때도 유지)
+function setCards(off) { document.querySelector('.right').classList.toggle('cardsOff', off); $('cardsTog').textContent = off ? '펼치기 ▴' : '접기 ▾'; try { localStorage.setItem('cardsOff', off ? '1' : ''); } catch (e) { } }
+document.addEventListener('click', e => { const h = $('expHelp'); if (h.open && !h.contains(e.target)) h.open = false; });
+$('cardsTog').onclick = () => setCards(!document.querySelector('.right').classList.contains('cardsOff'));
+try { if (localStorage.getItem('cardsOff')) setCards(true); } catch (e) { }
 
 // ── 단면 ──
 const AX = { h: 'z', x: 'x', y: 'y' };
@@ -796,8 +805,8 @@ function makeFiles() {
   return { rb, dae, readme, title };
 }
 $('cpRb').onclick = async () => {
-  try { await navigator.clipboard.writeText(makeFiles().rb); $('expMsg').textContent = 'Ruby 스크립트를 복사했습니다. .rb 파일로 저장해 불러오세요.'; }
-  catch (e) { $('expMsg').textContent = '복사가 막혔습니다. zip 받기를 이용하세요.'; }
+  try { await navigator.clipboard.writeText(makeFiles().rb); status('Ruby 스크립트를 복사했습니다. .rb 파일로 저장해 불러오세요.'); }
+  catch (e) { status('복사가 막혔습니다. zip 받기를 이용하세요.'); }
 };
 $('dlZip').onclick = async () => {
   const f = makeFiles(), enc = new TextEncoder();
@@ -805,11 +814,11 @@ $('dlZip').onclick = async () => {
   const name = `${f.title}_3D매스.zip`;
   const d = await getDl();
   if (d) {
-    try { await d.save({ filename: name, data: new Blob([zip]) }); $('expMsg').textContent = `${name} 저장 (${(zip.length / 1e6).toFixed(1)}MB)`; }
-    catch (e) { $('expMsg').textContent = e && e.code === 'declined' ? '저장을 취소했습니다.' : '저장하지 못했습니다: ' + (e && (e.message || e.code)); }
+    try { await d.save({ filename: name, data: new Blob([zip]) }); status(`${name} 저장 (${(zip.length / 1e6).toFixed(1)}MB)`); }
+    catch (e) { status(e && e.code === 'declined' ? '저장을 취소했습니다.' : '저장하지 못했습니다: ' + (e && (e.message || e.code))); }
   } else {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' })); a.download = name; a.click();
-    $('expMsg').textContent = `${name} (${(zip.length / 1e6).toFixed(1)}MB)`;
+    status(`${name} (${(zip.length / 1e6).toFixed(1)}MB)`);
   }
 };
 function setSample(on) {
@@ -834,7 +843,7 @@ async function loadSample(dIn) {
     $('blk').innerHTML = '<option>xr-평면도 (샘플)</option>';
     $('segInfo').textContent = '샘플: 오피스텔 평면 세트(A40-001), 단면도(A40-021), 면적표(A10-011)를 미리 계산한 결과';
     $('baseEL').value = d.baseEL; $('slabT').value = d.slabT;
-    for (const id of ['s2', 's3', 's4', 'vbar', 'vstat', 'secbar']) $(id).hidden = false; $('empty').hidden = true;
+    for (const id of ['s2', 's3', 'vbar', 'vstat', 'secbar', 'expBar']) $(id).hidden = false; $('s4').hidden = window.parent === window; $('empty').hidden = true;
     renderLayers(); setSample(true);
     $('cardInfo').textContent = `${S.clusters.length}개 · 샘플`;
     renderCards(); renderRows(); renderBld(); updateScene(true);
@@ -844,9 +853,9 @@ async function loadSample(dIn) {
   } catch (e) { status('샘플을 불러오지 못했습니다'); }
 }
 // 단독 사이트: 샘플 없음(공개 저장소에 실제 프로젝트 자료를 넣지 않음)
-$('dlState').onclick = () => { const st = window.__exportState(true); if (!st) { $('expMsg').textContent = '저장할 작업이 없습니다.'; return; }
+$('dlState').onclick = () => { const st = window.__exportState(true); if (!st) { status('저장할 작업이 없습니다.'); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st)], { type: 'application/json' }));
-  a.download = (S.name || '3D매스').replace(/[\\/:*?"<>|]/g, '_') + '_3D매스.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); $('expMsg').textContent = '작업을 저장했습니다(원본 도면은 들어가지 않음).'; };
+  a.download = (S.name || '3D매스').replace(/[\\/:*?"<>|]/g, '_') + '_3D매스.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); status('작업을 저장했습니다(원본 도면은 들어가지 않음).'); };
 // 저장본에 넣을 현재 결과(3D에 필요한 것만)
 window.__exportState = (full) => {
   if (!S.plans.size || !S.rows.length) return null;
@@ -1024,8 +1033,8 @@ $('projName').onchange = () => { const v = $('projName').value.trim(); if (!v) r
 const metaOf = () => ({ client: $('mClient').value.trim(), designer: $('mDesigner').value.trim(), date: $('mDate').value.trim() });
 ['mClient', 'mDesigner', 'mDate'].forEach(id => $(id).onchange = () => { S.meta = metaOf(); try { if (PARENT && PARENT.__setProjectMeta) PARENT.__setProjectMeta(S.meta); } catch (e) { } });
 $('toProp').onclick = () => {
-  try { const x = toProposal(); PARENT.JXfromDWG(x); $('expMsg').textContent = '제안 장표·조감 탭으로 보냈습니다.'; }
-  catch (e) { $('expMsg').textContent = '보내지 못했습니다: ' + (e.message || e); }
+  try { const x = toProposal(); PARENT.JXfromDWG(x); status('제안 장표·조감 탭으로 보냈습니다.'); }
+  catch (e) { status('보내지 못했습니다: ' + (e.message || e)); }
 };
 window.__openDwg = f => { singleMode(); S.areaFile = null; S.setLevel = S.setArea = false; openFile(f, 'plan'); };
 
