@@ -226,7 +226,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 
 <div class="right">
   <div class="viewer" id="viewer">
-    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 바닥 외곽(면적표 구획 + 구조벽 외곽)대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
+    <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vRoof" class="on" title="위층이 덮지 않는 바닥(최상층 지붕·저층부 옥상·테라스)을 지붕 슬래브로 덮음">지붕</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vSite" class="on" hidden title="배치도에서 찾은 대지 경계와 대지 안 레벨 표기(건물 위치를 맞췄을 때)">대지</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 바닥 외곽(면적표 구획 + 구조벽 외곽)대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
     <div class="empty" id="empty"><div><strong>[도면 폴더 연결]로 현장 도면 폴더를 고르면 여기에 3D 매스가 세워집니다</strong></div></div>
     <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
@@ -606,6 +606,8 @@ const capS = new THREE.MeshBasicMaterial({ color: 0x1f4fe6, side: THREE.BackSide
 const matG = new THREE.MeshStandardMaterial({ color: 0xa88b62, roughness: 1, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide });
 const matGT = new THREE.MeshStandardMaterial({ color: 0x8faa6e, roughness: 1, transparent: true, opacity: .55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
 const matGE = new THREE.LineBasicMaterial({ color: 0x6b5233, transparent: true, opacity: .8 });
+const matLot = new THREE.MeshBasicMaterial({ color: 0xf2a65a, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide });
+const matLotE = new THREE.LineBasicMaterial({ color: 0xe0661b });
 const capG = new THREE.MeshBasicMaterial({ color: 0x8a6a3e, side: THREE.BackSide });
 const matC = new THREE.MeshStandardMaterial({ color: 0xd9d1bf, roughness: .7, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const capC = new THREE.MeshBasicMaterial({ color: 0x6d6553, side: THREE.BackSide });
@@ -615,9 +617,24 @@ const clipMats = [matW, matS, matWE, matE, capW, capS, matGl, matGlE, matG, matG
 let root = new THREE.Group(); scene.add(root);
 const guide = new THREE.Group(); scene.add(guide);
 const geoCache = new Map();
-let showR = true, roofGeo = [], showW = true, showS = true, explode = false, showG = false, showC = false, showGl = true;
+let showSite = true, siteGeo = [], showR = true, roofGeo = [], showW = true, showS = true, explode = false, showG = false, showC = false, showGl = true;
 // GL: 1층 바닥(이름이 B·지하가 아닌 첫 층), 없으면 0
 const isBase = f => /^(B\d|지하)/i.test(f.name);
+// 배치도 좌표 → 3D 좌표(m). 단일 동은 위치를 맞췄을 때만, 여러 동은 배치도 기준점(S.SO)으로
+function siteMap() {
+  if (S.multi && S.bldgs.length > 1) return S.SO ? q => [(q[0] - S.SO[0]) / 1000, (q[1] - S.SO[1]) / 1000] : null;
+  const P = S.place1; if (!P || !P.ok || !S.plans.size) return null;
+  const c = Math.cos(-P.rot), s = Math.sin(-P.rot), o = origin();
+  return q => { const x = q[0] - P.tx, y = q[1] - P.ty; return [(c * x - s * y - o[0]) / 1000, (s * x + c * y - o[1]) / 1000]; };
+}
+function levelSprite(t) {
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'), fs = 44; g.font = `600 ${fs}px "Space Grotesk","Noto Sans KR",sans-serif`;
+  const w = Math.ceil(g.measureText(t).width) + 24; cv.width = w; cv.height = fs + 20;
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.strokeStyle = 'rgba(224,102,27,.9)'; g.lineWidth = 3; g.beginPath(); g.roundRect(1.5, 1.5, w - 3, fs + 17, 10); g.fill(); g.stroke();
+  g.font = `600 ${fs}px "Space Grotesk","Noto Sans KR",sans-serif`; g.fillStyle = '#9a3f0c'; g.textBaseline = 'middle'; g.fillText(t, 12, (fs + 20) / 2 + 2);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false })); sp.renderOrder = 10; const h = 2.2; sp.scale.set(h * w / (fs + 20), h, 1); return sp;
+}
 function glZ(fl) { const g = fl.find(f => !isBase(f)); return g ? g.z / 1000 : 0; }
 const SEC = { mode: 'off', flip: false, v: 0, plane: new THREE.Plane(), bb: null };
 function resize() { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); setOrthoFrustum(); }
@@ -772,8 +789,25 @@ function updateScene(fit) {
   }
   // 단면 기능용 전체 범위(자르기 전, 지반 제외)
   SEC.bb = new THREE.Box3().setFromObject(root);
+  // 대지 경계·대지 안 레벨(배치도 좌표 → 3D 좌표). 단면 범위(SEC.bb)에는 넣지 않음
+  siteGeo.forEach(x => x.dispose()); siteGeo = [];
+  const toScene = siteMap(), lot = S.sa && S.sa.lot && S.sa.lot.pts && toScene ? S.sa.lot.pts.map(toScene) : null;
+  $('vSite').hidden = !lot;
+  const gbb = SEC.bb.clone();
+  if (lot) { for (const q of lot) gbb.expandByPoint(new THREE.Vector3(q[0], q[1], gl)); }
+  SEC.fitBB = lot && showSite ? gbb : null;
+  if (lot && showSite) {
+    const z = gl + 0.04, shp = new THREE.Shape(lot.map(q => new THREE.Vector2(q[0], q[1])));
+    const fg = new THREE.ShapeGeometry(shp), lg = new THREE.BufferGeometry().setFromPoints(lot.concat([lot[0]]).map(q => new THREE.Vector3(q[0], q[1], z + 0.01)));
+    siteGeo.push(fg, lg);
+    const fm = new THREE.Mesh(fg, matLot); fm.position.z = z; fm.renderOrder = 4;
+    const lm = new THREE.Line(lg, matLotE); lm.renderOrder = 5;
+    root.add(fm, lm);
+    const pts = (S.siteLv && S.siteLv.pts) || [];
+    for (const l of pts) { const [x, y] = toScene([l.x, l.y]), sp = levelSprite(l.v.toFixed(2)); sp.position.set(x, y, gl + 1.2); root.add(sp); siteGeo.push(sp.material.map, sp.material); }
+  }
   if (showG && !SEC.bb.isEmpty()) {
-    const b = SEC.bb, pad = 25, zb = Math.min(b.min.z, gl) - 3, hgt = gl - zb;
+    const b = gbb, pad = 25, zb = Math.min(b.min.z, gl) - 3, hgt = gl - zb;
     const gx = b.max.x - b.min.x + pad * 2, gy = b.max.y - b.min.y + pad * 2;
     const g = new THREE.BoxGeometry(gx, gy, hgt);
     const m = new THREE.Mesh(g, matG); m.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, zb + hgt / 2); m.renderOrder = 2;
@@ -790,12 +824,12 @@ function updateScene(fit) {
 }
 function fitView() {
   if (VIEW !== '3d') { setView(VIEW); return; }
-  const b = SEC.bb && !SEC.bb.isEmpty() ? SEC.bb : new THREE.Box3().setFromObject(root); if (b.isEmpty()) return;
+  const b = SEC.fitBB && !SEC.fitBB.isEmpty() ? SEC.fitBB : SEC.bb && !SEC.bb.isEmpty() ? SEC.bb : new THREE.Box3().setFromObject(root); if (b.isEmpty()) return;
   const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();
   ctl.target.copy(c); cam.position.set(c.x + s * .7, c.y - s * .8, c.z + s * .55); cam.near = s / 500; cam.far = s * 20; cam.updateProjectionMatrix();
 }
 const tog = (id, f) => $(id).onclick = () => { f(); $(id).classList.toggle('on'); updateScene(); };
-tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vRoof', () => showR = !showR); tog('vExp', () => explode = !explode);
+tog('vSite', () => showSite = !showSite); tog('vWall', () => showW = !showW); tog('vGround', () => showG = !showG); tog('vGlass', () => showGl = !showGl); tog('vCeil', () => showC = !showC); tog('vSlab', () => showS = !showS); tog('vRoof', () => showR = !showR); tog('vExp', () => explode = !explode);
 $('vFit').onclick = fitView;
 // 층별 평면 목록 접기·펼치기(다음에 열 때도 유지)
 function setCards(off) { document.querySelector('.right').classList.toggle('cardsOff', off); $('cardsTog').textContent = off ? '펼치기 ▴' : '접기 ▾'; try { localStorage.setItem('cardsOff', off ? '1' : ''); } catch (e) { } }
@@ -1347,13 +1381,13 @@ function siteLevels(excl) {
   const vals = (inL.filter(l => l.k === 'FH').length ? inL.filter(l => l.k === 'FH') : inL).map(l => l.v).filter(v => v > 1 && v < 2000).sort((a, b) => a - b);
   // 가장 많이 나오는 값(0.05m 안)을 부지 기준으로, 나머지는 국부 단차로
   let mode = null, mc = 0; for (const v of vals) { const c = vals.filter(u => Math.abs(u - v) <= 0.05).length; if (c > mc) { mc = c; mode = v; } }
-  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨', nOut: excl ? L.filter(l => l.inLot && excl(l)).length : 0 } : null;
+  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨', pts: inL.filter(l => l.v > 1 && l.v < 2000).map(l => ({ x: l.x, y: l.y, v: l.v })), nOut: excl ? L.filter(l => l.inLot && excl(l)).length : 0 } : null;
   return L;
 }
 function onSite(m) {
   if (!S.multi) {   // 단일 동: 체크리스트 근거만(3D 위치·바닥 레벨은 그대로)
     S.siteBusy = false; S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
-    const r = m.res[0]; S.place1 = r ? { ok: !!r.ok, how: r.how || '', score: r.score || 0, name: r.name } : null;
+    const r = m.res[0]; S.place1 = r ? { ok: !!r.ok, how: r.how || '', score: r.score || 0, name: r.name, rot: r.rot || 0, tx: r.tx || 0, ty: r.ty || 0 } : null;
     // 위치를 맞췄으면 건물 외곽 안 레벨 표기(층·옥상 레벨)는 부지 레벨에서 뺌
     // 위층이 1층보다 넓을 수 있어(돌출) 지상층 외곽을 모두 씀
     let G = null; if (r && r.ok) { const c = Math.cos(r.rot), s2 = Math.sin(r.rot), seen = new Set(), all = [];
@@ -1361,7 +1395,7 @@ function onSite(m) {
       G = all.map(P => P.map(q => [c * q[0] - s2 * q[1] + r.tx, s2 * q[0] + c * q[1] + r.ty])); }
     siteLevels(G ? l => G.some(P => inPoly(l.x, l.y, P)) : null);
     status(S.sa && S.sa.lot ? `배치도 ${m.name}: 대지 경계 찾음${S.place1 && S.place1.ok ? ' · 건물 위치 맞춤' : ''}` : `배치도 ${m.name}에서 대지 경계를 찾지 못했습니다`);
-    renderChk(); return;
+    renderChk(); updateScene(true); return;
   }
   m.res.forEach((r, i) => { const b = S.bldgs[i]; if (!b) return; b.place = r.label ? { rot: r.rot, tx: r.tx, ty: r.ty, ok: r.ok, how: r.how, score: r.score } : null; b.placeHow = r.how; });
   S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
