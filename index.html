@@ -633,6 +633,9 @@ const matLotE = new THREE.LineBasicMaterial({ color: 0xe0661b });
 const capG = new THREE.MeshBasicMaterial({ color: 0x8a6a3e, side: THREE.BackSide });
 const matC = new THREE.MeshStandardMaterial({ color: 0xd9d1bf, roughness: .7, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const capC = new THREE.MeshBasicMaterial({ color: 0x6d6553, side: THREE.BackSide });
+// 추정 매스(근거 없이 설계개요 면적 등으로 세운 것): 반투명 주황 + 점선 테두리로 확정 매스와 구분
+const matEst = new THREE.MeshStandardMaterial({ color: 0xf2b66d, roughness: .8, metalness: 0, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
+const matEstE = new THREE.LineDashedMaterial({ color: 0xc25a12, dashSize: .6, gapSize: .4 });
 const matGl = new THREE.MeshStandardMaterial({ color: 0x9cc3ec, roughness: .15, metalness: .1, transparent: true, opacity: .38, depthWrite: false, side: THREE.DoubleSide });
 const matGlE = new THREE.LineBasicMaterial({ color: 0x4f6f96, transparent: true, opacity: .75 });
 const clipMats = [matW, matS, matWE, matE, capW, capS, matGl, matGlE, matG, matGT, matGE, capG, matC, capC];
@@ -785,6 +788,14 @@ function updateScene(fit) {
   bfl.forEach((f, i) => {
     const g = geoFor(f.planId, f.h, slabT, f.area, B, String(bi), isBase(f));
     const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
+    if (B.plans.get(f.planId).est) {
+      // 추정 평면(옥탑 등): 벽 근거가 없어 외곽 판(g.bl)과 바닥만 있음 → 반투명 + 점선 + 이름표
+      const dash = geo => { const ls = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), matEstE); ls.computeLineDistances(); roofGeo.push(ls.geometry); return ls; };
+      if (showW && g.bl && g.bl.attributes.position.count) grp.add(new THREE.Mesh(g.bl, matEst), dash(g.bl));
+      if (showS) grp.add(new THREE.Mesh(g.s, matEst), dash(g.s));
+      g.s.computeBoundingBox(); const bb = g.s.boundingBox; if (bb && isFinite(bb.min.x)) { const sp = levelSprite(`${f.name}(추정)`, 2.4); sp.position.set((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, f.h / 1000 + 1.4); grp.add(sp); }
+      tgt.add(grp); return;
+    }
     if (showW) { grp.add(new THREE.Mesh(g.w, matW)); grp.add(new THREE.LineSegments(g.we, matWE)); grp.add(new THREE.Mesh(g.w, capW)); }
     if (showW && g.bl && g.bl.attributes.position.count) grp.add(new THREE.Mesh(g.bl, matW));
     if (showGl && g.glassN && f.z / 1000 >= glZ(fl) - 0.01) { const gm = new THREE.Mesh(g.gl, matGl); gm.renderOrder = 1; grp.add(gm, new THREE.LineSegments(g.ml, matGlE)); }
@@ -796,7 +807,9 @@ function updateScene(fit) {
       const arr = C.prismMesh(parts, f.h - slabT, f.h), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(arr, v => v / 1000), 3)); g.computeVertexNormals();
       const eg = new THREE.EdgesGeometry(g, 30); roofGeo.push(g, eg);
       const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
-      grp.add(new THREE.Mesh(g, matS), new THREE.LineSegments(eg, matE), new THREE.Mesh(g, capS)); tgt.add(grp);
+      if (B.plans.get(f.planId) && B.plans.get(f.planId).est) { const ls = new THREE.LineSegments(eg, matEstE); ls.computeLineDistances(); grp.add(new THREE.Mesh(g, matEst), ls); }
+      else grp.add(new THREE.Mesh(g, matS), new THREE.LineSegments(eg, matE), new THREE.Mesh(g, capS));
+      tgt.add(grp);
       tris += arr.length / 9;
     }
   }
