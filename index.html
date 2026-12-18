@@ -37,12 +37,12 @@ label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
 #sampleNote:empty{display:none}
 #dirBtn{width:100%;min-height:48px;font-size:15px;font-weight:600}
-#guide{border:1px solid var(--line);border-radius:12px;padding:18px 20px;max-width:660px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+#guide{border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
 #guide::backdrop{background:rgba(10,20,40,.35)}
 #guide h3{margin:0 0 6px;font-size:17px}
 #guide table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
 #guide th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
-#guide td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+#guide td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 #guide .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}
 #guide .t1{background:var(--cob);color:#fff}#guide .t2{background:var(--zone);color:var(--cobi);border:1px solid var(--cobi)}#guide .t3{background:var(--zone);color:var(--mut);border:1px solid var(--line)}
 #guide ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
@@ -1519,15 +1519,16 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <table>
     <thead><tr><th></th><th>도면</th><th>읽는 것</th><th>파일 이름</th></tr></thead>
     <tbody>
-      <tr><td><span class="tag t1">필수</span></td><td>평면도</td><td>층 구성·벽·외곽·창호</td><td><code>평면</code> (여러 동이면 동마다 한 파일)</td></tr>
+      <tr><td><span class="tag t1">필수</span></td><td>평면도</td><td>층 구성·벽·외곽·창호</td><td><code>평면</code></td></tr>
       <tr><td><span class="tag t2">권장</span></td><td>설계개요</td><td>대지·건축면적·층수·높이 기준값</td><td><code>설계개요</code> <code>건축개요</code></td></tr>
       <tr><td><span class="tag t2">권장</span></td><td>배치도</td><td>대지 경계·건물 위치·부지 레벨·방위</td><td><code>배치도</code></td></tr>
       <tr><td><span class="tag t2">권장</span></td><td>단면도</td><td>층고·건물 높이</td><td><code>단면</code></td></tr>
       <tr><td><span class="tag t2">권장</span></td><td>면적산출근거표</td><td>층 묶음·층별 바닥 외곽</td><td><code>면적산출</code> <code>면적표</code></td></tr>
-      <tr><td><span class="tag t3">선택</span></td><td>입면도·마감도면</td><td>목록에만 표시(외피 재료는 아직 안 읽음)</td><td><code>입면</code> <code>마감표</code> <code>창호도</code></td></tr>
+      <tr><td><span class="tag t3">선택</span></td><td>입면도·마감도면</td><td>목록에만 표시(아직 안 읽음)</td><td><code>입면</code> <code>마감표</code> <code>창호도</code></td></tr>
     </tbody>
   </table>
   <ul>
+    <li>여러 동이면 동마다 평면도 파일을 따로 두고, 파일 이름에 동 이름을 넣어 주세요.</li>
     <li>PDF는 읽지 못합니다. DWG(또는 DXF)가 든 폴더를 골라 주세요.</li>
     <li>외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
     <li>역할이 틀리게 나뉘면 읽은 뒤 목록에서 바꿀 수 있습니다.</li>
