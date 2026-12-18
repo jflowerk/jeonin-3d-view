@@ -1288,7 +1288,9 @@ function startMulti(plans, site, keepWorker) {
 // 폴더째 받은 DWG: 파일 이름으로 평면도·단면도·면적표를 나눈다
 const ROLE_NAME = { plan: '평면도', level: '단면도', area: '면적표', site: '배치도', ov: '설계개요', elev: '입면도', fin: '마감도면', skip: '사용 안 함' };
 // 파일 이름 점수: 평면·단면·면적 단어가 있으면 높게, 세대(UNIT)·대지·상세 등 건물 전체가 아닌 도면이면 낮게
-const NOT_BLDG = /UNIT|유닛|세대|상세|확대|부분|대지|지반|배치|동선|장애인|주차|색채|마감|구적|높이기준|용적률|조경|토목|구조|기계|전기|소방|통신|창호|목록|개요|계획도/i;
+const NOT_BLDG = /UNIT|유닛|세대|상세|확대|부분|대지|지반|배치|동선|장애인|주차|색채|마감|구적|높이기준|용적률|조경|토목|구조|기계|전기|소방|통신|창호|목록|개요|계획도|천장|천정|반자|지붕/i;
+// 한 층만 그린 도면 이름(1층·지하·필로티·옥탑 등): "○○동"이 없으면 다른 동이 아니라 같은 건물의 층 도면으로 본다
+const FLOOR_SHEET = /\d+\s*층|지하|필로티|옥탑|기준층|(^|[^A-Za-z0-9])B\d+F?(?![A-Za-z0-9])|(^|[^A-Za-z0-9])\d+F(?![A-Za-z0-9])/i;
 function roleScore(n) {
   const s = { plan: 0, level: 0, area: 0, site: 0, ov: 0, elev: 0, fin: 0 };
   if (/설계\s*개요|건축\s*개요|면적\s*개요/.test(n)) { s.ov = 10; s.area = Math.min(s.area, 0); }
@@ -1298,7 +1300,7 @@ function roleScore(n) {
   // 입면도·마감도면(외부마감표·외벽 상세·창호도): 지금은 목록에만 올려 두고, 외피 재료 확정에 쓸 자료로 표시
   if (/입면/.test(n)) s.elev = 10 - (/UNIT|유닛|세대|부분|상세|확대|전개/i.test(n) ? 6 : 0);
   if (/마감표|외부\s*마감|외장|외벽\s*상세|창호\s*(도|일람|상세)|커튼\s*월/.test(n)) s.fin = 9;
-  if (/평면/.test(n)) s.plan = 10 - (NOT_BLDG.test(n) ? 8 : 0) + (/층|전체|기준층/.test(n) ? 1 : 0) - (/천장|천정|지붕/.test(n) ? 6 : 0);
+  if (/평면/.test(n)) s.plan = 10 - (NOT_BLDG.test(n) ? 8 : 0) + (/층|전체|기준층/.test(n) ? 1 : 0);
   return s;
 }
 window.__openDwgSet = files => {
@@ -1317,9 +1319,11 @@ window.__openDwgSet = files => {
   // 동별 평면도가 여러 개(이름이 서로 다른 동): 모두 평면도로 → 동마다 읽어 배치도 위치에 함께 세움
   const pc = S.set.filter(x => (x.role === 'skip' || x.role === 'plan') && x.sc.plan >= 5 && !x.dup);
   const names = new Set(pc.map(x => bNameOf(x.f.name)));
-  if (pc.length > 1 && names.size === pc.length) pc.forEach(x => { x.role = 'plan'; });
+  const isDong = x => /동$/.test(bNameOf(x.f.name)), floorOnly = pc.filter(x => !isDong(x) && FLOOR_SHEET.test(x.f.name.normalize('NFC')));
+  if (pc.length > 1 && names.size === pc.length && !floorOnly.length) pc.forEach(x => { x.role = 'plan'; });
+  const splitNote = pc.length > 1 && names.size === pc.length && floorOnly.length ? `${floorOnly.map(x => x.f.name).join(', ')}: 이름에 동 이름 없이 층만 적혀 있어 다른 동으로 나누지 않았습니다(같은 건물의 층 도면으로 봄). 다른 동이면 목록에서 평면도로 바꿔 주세요. ` : '';
   const nPlan = S.set.filter(x => x.role === 'plan').length;
-  S.setNote = (miss.length ? `이름으로 확실히 고를 수 없어 비워 둔 것: ${miss.join(', ')} · 목록에서 직접 골라 주세요. ` : '') + (nPlan > 1 ? `평면도 ${nPlan}개를 동별로 읽어 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 함께 세웁니다(여러 동일 때 단면도·면적표는 아직 쓰지 않음). ` : '') + (nDup ? `같은 이름의 DWG가 있는 DXF ${nDup}개는 사본이라 건너뛰었습니다.` : '');
+  S.setNote = (miss.length ? `이름으로 확실히 고를 수 없어 비워 둔 것: ${miss.join(', ')} · 목록에서 직접 골라 주세요. ` : '') + splitNote + (nPlan > 1 ? `평면도 ${nPlan}개를 동별로 읽어 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 함께 세웁니다(여러 동일 때 단면도·면적표는 아직 쓰지 않음). ` : '') + (nDup ? `같은 이름의 DWG가 있는 DXF ${nDup}개는 사본이라 건너뛰었습니다.` : '');
   renderSet();
   if (S.set.some(x => x.role === 'plan')) runSet(); else status('평면도로 쓸 DWG를 목록에서 고른 뒤 [이 구성으로 다시 읽기]를 누르세요');
 };
