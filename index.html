@@ -243,7 +243,7 @@ worker.onmessage = ev => {
   else if (m.type === 'built') onBuilt(m);
   else if (m.type === 'area') onArea(m);
   else if (m.type === 'site') onSite(m);
-  else if (m.type === 'overview') { S.ov = m.ov; renderChk(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
+  else if (m.type === 'overview') { S.ov = m.ov; S.ovBusy = false; renderChk(); singleSite(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
   else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`); }
 };
 
@@ -286,7 +286,7 @@ function openFile(f, role) {
   });
 }
 // 여러 파일·폴더: 이름으로 역할을 나눠 읽는다(메이커의 폴더 불러오기와 같은 흐름)
-const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); openFile(fs[0], 'plan'); } };
+const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); Object.assign(S, { setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
 $('fPlan').onchange = e => openMany(e.target.files);
 $('fDir').onchange = e => openMany(e.target.files);
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
@@ -462,6 +462,22 @@ function onBuilt(m) {
   renderCards(); renderRows(); updateScene(true);
   const n = m.plans.reduce((s, p) => s + p.walls.rects.length + p.walls.cols.length, 0);
   status(`평면 ${m.plans.length}개 · 벽 ${n.toLocaleString()}개 인식 · 층 구성을 확인하세요`);
+  singleSite();
+}
+// 단일 동 폴더: 평면(과 설계개요)을 읽은 뒤 배치도에서 대지·부지 레벨·대지 안 구성을 찾는다.
+// 3D 위치는 바꾸지 않는다(동 하나라 배치도 좌표에 놓을 필요가 없음). 체크리스트 근거로만 씀
+// 단일 동의 지상 1층 외곽(층 이름으로 지하를 건너뜀 · 지하가 있으면 z=0 층이 B층이라 groundOutline과 다름)
+function ground1() {
+  const g = floors().find(f => !/^B\d|지하/i.test(f.name)); if (!g) return groundOutline(S);
+  const p = S.plans.get(g.planId); return slabsOfB(S, g.planId, g.area).map(P => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]));
+}
+function singleSite() {
+  if (S.multi || !S.siteFile || S.siteSent || !S.plans.size || S.ovBusy) return;
+  S.siteSent = true; const f = S.siteFile;
+  const mains = S.ov ? (S.ov.bldgs || []).filter(b => b.kind === 'main') : [];
+  const name = mains.length === 1 ? mains[0].name : (S.name || '평면');
+  status(`배치도 ${f.name}에서 대지·건물 위치를 찾는 중`, true);
+  f.arrayBuffer().then(buf => worker.postMessage({ type: 'site', buf, name: f.name, ov: S.ov, bldgs: [{ name, polys: ground1() }] }, [buf]));
 }
 
 // ── 3. 층 구성 ──
@@ -512,7 +528,7 @@ function floorsB(B) {
   }
   return out;
 }
-function showTotal() { try { if (S.multi) renderChk(); } catch (e) { } const f = floors(); const t = f.reduce((s, x) => s + x.h, 0) / 1000; $('totalH').textContent = `${f.length}개 층 · 높이 ${t.toFixed(2)}m`; }
+function showTotal() { try { renderChk(); } catch (e) { } const f = floors(); const t = f.reduce((s, x) => s + x.h, 0) / 1000; $('totalH').textContent = `${f.length}개 층 · 높이 ${t.toFixed(2)}m`; }
 $('addRow').onclick = () => { S.rows.push({ name: nextName(), plan: S.ref || [...S.plans.keys()][0], rep: 1, h: S.typH }); renderRows(); updateScene(); };
 ['baseEL', 'slabT'].forEach(id => $(id).onchange = () => { updateScene(); showTotal(); });
 
@@ -1116,6 +1132,34 @@ function estNotes() {
   if (F.length) N.push(`${has('elev') || has('fin') ? '입면도·마감도면 미반영' : '입면도·마감도면 미제공'} — 외피 일부는 평면도로 추정(${F.map(f => `${f.name} ${f.blank}% ${f.infer === 'glass' ? '유리' : '벽'}`).join(', ')})`);
   return N;
 }
+// 단일 동(평면도 1개) 체크리스트: 건물 위치·1층 외곽 → 층수 → 높이. 기준값은 설계개요(동별 표가 있으면 그 동, 없으면 전체 값)
+function singleChk() {
+  const out = [], o = S.ov, fl = floors(), isB = n => /^B\d|지하/i.test(n), isTop = n => /옥탑|PH|지붕/i.test(n);
+  const mains = o ? (o.bldgs || []).filter(b => b.kind === 'main') : [], ob = mains.length === 1 ? mains[0] : null;
+  // 건물 위치·1층 외곽
+  { const a = ground1().reduce((t, P) => t + Math.abs(polyArea(P)), 0) / 1e6;
+    const t = ob && (ob.fp || ob.floors['1F']) ? (ob.fp || ob.floors['1F']) : o && o.bldgArea ? o.bldgArea : null, tl = ob && (ob.fp || ob.floors['1F']) ? `개요 ${ob.name}` : '개요 건축면적';
+    const d = t ? (a - t) / t : null, P = S.place1;
+    const pt = !S.siteFile ? '배치도 없음' : S.siteBusy ? '배치도 확인 중' : P ? (P.ok ? `배치도 위치 맞춤(${P.how})` : `배치도 위치 못 맞춤(${P.how})`) : '배치도 위치 확인 못 함';
+    // 1층 외곽은 건축면적(수평투영)보다 작거나 같은 게 보통 → 넘치거나 많이 작으면 확인
+    const st = S.siteBusy ? 'wait' : d == null ? 'warn' : d > 0.08 || d < -0.25 ? 'warn' : P && P.ok ? 'ok' : 'warn';
+    out.push([st, '건물 위치·1층 외곽', `${pt} · 1층 ${f0(a)}㎡` + (t ? ` (${tl} ${f0(t)}㎡, ${(d * 100).toFixed(0)}%)` : ' · 설계개요 기준값 없음') + (t && !ob ? ' · 건축면적은 위층 돌출까지 포함하므로 1층이 더 작을 수 있음' : '')]); }
+  // 층수
+  { const ab = fl.filter(f => !isB(f.name) && !isTop(f.name)).length, bl = fl.filter(f => isB(f.name)).length, ph = fl.filter(f => isTop(f.name)).length;
+    const wa = ob ? Object.keys(ob.floors).filter(k => /^\d+F$/.test(k)).length || null : o && o.floors ? o.floors.above : null;
+    const wb = ob ? Object.keys(ob.floors).filter(k => /^B\d+$/.test(k)).length || null : o && o.floors ? o.floors.below : null;
+    const voids = (S.rows || []).filter(r => S.plans.get(r.plan) && S.plans.get(r.plan).void).map(r => r.name.replace('F', '층'));
+    const okA = wa == null || wa === ab, okB = wb == null || wb === bl;
+    out.push([wa == null && wb == null ? 'warn' : okA && okB ? 'ok' : 'warn', '층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''),
+      `지상 ${ab}개 층 · 지하 ${bl}개 층${ph ? ` · 옥탑 ${ph}` : ''}` + (wa != null || wb != null ? ` / 개요 지상 ${wa ?? '—'} · 지하 ${wb ?? '—'}` + (okA && okB ? ' ✓' : ' → 층 구성 표에서 빠지거나 남는 층을 확인') : ' / 설계개요 층수 없음') + (S.area ? ' · 면적표 구획으로 층을 묶음' : '')]); }
+  // 높이(지상 1층 바닥 ~ 옥탑 제외 최상층 위)
+  { const g = fl.find(f => !isB(f.name)), tops = fl.filter(f => !isB(f.name) && !isTop(f.name)), last = tops[tops.length - 1];
+    const h = g && last ? (last.z + last.h - g.z) / 1000 : 0, all = g && fl.length ? (fl[fl.length - 1].z + fl[fl.length - 1].h - g.z) / 1000 : 0;
+    const lv = S.levels && S.levels.length, oh = o && o.height;
+    const st = !oh ? 'warn' : lv ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 ? 'ok' : 'warn') : 'warn';
+    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (lv ? ' · 층고는 단면도 레벨' : ' · 단면도가 없어 층고는 가정값')]); }
+  return out;
+}
 function renderChk() {
   const has = !!(S.ov || S.ovFile || (S.setRoles && S.setRoles.length) || S.multi);
   $('sChk').hidden = !has; if (!has) return;
@@ -1127,10 +1171,10 @@ function renderChk() {
     items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? ' (외피 재료 확정용 자료 — 읽기는 다음 단계, 지금은 평면도로 추정)' : '') + (miss.includes('단면도') ? ' → 층고·높이는 가정값' : '')]); }
   // 2 규모 기준값
   if (S.ov) { const o = S.ov; items.push(['ok', `규모 기준값 (설계개요 ${o.sheet || ''})`, `대지 ${f2(o.site)}㎡ · 건축 ${f2(o.bldgArea)}㎡ · 연면적 ${f2(o.gfa)}㎡ · 건폐율 ${o.bcr ?? '—'}% · 용적률 ${o.far ?? '—'}% · ${o.floors ? o.floors.text : ''} · 높이 ${o.height ?? '—'}m · 동 ${(o.bldgs || []).filter(b => b.kind === 'main').length}개 + 부속 ${(o.bldgs || []).filter(b => b.kind === 'annex').length}개` + (o.sheets && o.sheets.length > 1 ? ` (개요 ${o.sheets.length}장 중 ${o.sheet} 사용)` : '')]); }
-  else items.push([S.ovFile ? 'wait' : 'bad', '규모 기준값', S.ovFile ? '설계개요 읽는 중' : '설계개요가 없어 숫자 대조를 할 수 없습니다']);
+  else items.push([S.ovFile && S.ovBusy ? 'wait' : 'bad', '규모 기준값', S.ovFile ? (S.ovBusy ? '설계개요 읽는 중' : `${S.ovFile.name}에서 설계개요 표(대지면적 칸)를 찾지 못해 숫자 대조를 할 수 없습니다`) : '설계개요가 없어 숫자 대조를 할 수 없습니다']);
   // 3 대지
   if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '')]); }
-  else items.push([S.siteFile ? (S.multiLoading ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음']);
+  else items.push([S.siteFile ? (S.multiLoading || S.siteBusy ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading || S.siteBusy ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음']);
   // 부지 레벨(평탄 여부·동별 바닥 레벨)
   if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0);
     const bl = S.bldgs.map(b => `${b.name} ${b.baseEL != null ? '바닥 ' + b.baseEL + (b.zOff ? ` (부지보다 ${b.zOff > 0 ? '+' : ''}${b.zOff}m)` : '') : '바닥 표기 없음(부지 레벨 가정)'}`).join(' · ');
@@ -1157,6 +1201,7 @@ function renderChk() {
     const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
     items.push([S.ov && S.ov.height ? (Math.abs(mx - S.ov.height) < 0.5 ? 'warn' : 'bad') : 'warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '') + ' · 단면도가 없어 모두 가정값' + (sug && Math.abs(mx - S.ov.height) >= 0.5 ? ` → 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정)` : '')]);
   }
+  else if (!S.multi && S.plans.size && S.rows.length) items.push(...singleChk());
   { const F = facadeStats(); if (F.length) { const anyBlank = F.some(f => f.blank > 15), anyEv = F.some(f => f.ev);
     items.push([anyBlank ? 'warn' : 'ok', '벽·외피', F.map(f => `${f.name}: 구조벽 ${f.sw} · 내벽·판넬 ${f.xw} · 외피 벽 ${f.solid}% / 유리 ${f.glass}%` + (f.blank ? ` / 근거 없음 ${f.blank}% → ${f.infer === 'glass' ? '유리' : '벽'}로 추정` : '')).join(' / ')
       + (anyEv ? ' · 유리는 창호(CW·창) 선이 있는 외곽만' : ' · 창호 근거 없는 저장본 → 벽 없는 외곽을 유리로 봄') + (anyBlank ? ' · 입면도·마감도면이 있으면 확정할 수 있음' : '')]); } }
@@ -1264,7 +1309,21 @@ function finishMulti() {
   } else { autoLayout(); status(`${S.bldgs.length}개 동을 읽었습니다 · 배치도가 없어 옆으로 나란히 세웠습니다`); }
   renderBld(); lockWorkerUi(); updateScene(true); topSend();
 }
+function siteLevels() {
+  const L = S.sa ? (S.sa.levels || []) : [], inL = L.filter(l => l.inLot);
+  const vals = (inL.filter(l => l.k === 'FH').length ? inL.filter(l => l.k === 'FH') : inL).map(l => l.v).filter(v => v > 1 && v < 2000).sort((a, b) => a - b);
+  // 가장 많이 나오는 값(0.05m 안)을 부지 기준으로, 나머지는 국부 단차로
+  let mode = null, mc = 0; for (const v of vals) { const c = vals.filter(u => Math.abs(u - v) <= 0.05).length; if (c > mc) { mc = c; mode = v; } }
+  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨' } : null;
+  return L;
+}
 function onSite(m) {
+  if (!S.multi) {   // 단일 동: 체크리스트 근거만(3D 위치·바닥 레벨은 그대로)
+    S.siteBusy = false; S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null; siteLevels();
+    const r = m.res[0]; S.place1 = r ? { ok: !!r.ok, how: r.how || '', score: r.score || 0, name: r.name } : null;
+    status(S.sa && S.sa.lot ? `배치도 ${m.name}: 대지 경계 찾음${S.place1 && S.place1.ok ? ' · 건물 위치 맞춤' : ''}` : `배치도 ${m.name}에서 대지 경계를 찾지 못했습니다`);
+    renderChk(); return;
+  }
   m.res.forEach((r, i) => { const b = S.bldgs[i]; if (!b) return; b.place = r.label ? { rot: r.rot, tx: r.tx, ty: r.ty, ok: r.ok, how: r.how, score: r.score } : null; b.placeHow = r.how; });
   S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
   S.siteBd = S.sa && S.sa.lot ? { pts: S.sa.lot.pts } : null;
@@ -1275,11 +1334,7 @@ function onSite(m) {
     b.fpLocal = f.pts.map(q => { const x = q[0] - b.place.tx, y = q[1] - b.place.ty; return [c * x - s * y, s * x + c * y]; }); b.fpHow = `배치도 외곽선(${Math.round(f.area).toLocaleString()}㎡, 개요 ${Math.round(f.target).toLocaleString()}㎡)`;
   }
   // 부지 레벨: 대지 안 레벨 표기 → 기준(중앙값)·범위, 동 외곽 안 표기 → 그 동 바닥 레벨
-  const L = S.sa ? (S.sa.levels || []) : [], inL = L.filter(l => l.inLot);
-  const vals = (inL.filter(l => l.k === 'FH').length ? inL.filter(l => l.k === 'FH') : inL).map(l => l.v).filter(v => v > 1 && v < 2000).sort((a, b) => a - b);
-  // 가장 많이 나오는 값(0.05m 안)을 부지 기준으로, 나머지는 국부 단차로
-  let mode = null, mc = 0; for (const v of vals) { const c = vals.filter(u => Math.abs(u - v) <= 0.05).length; if (c > mc) { mc = c; mode = v; } }
-  S.siteLv = vals.length ? { n: vals.length, min: vals[0], max: vals[vals.length - 1], ref: mode, nMode: mc, kind: inL.some(l => l.k === 'FH') ? 'F.H.' : '레벨' } : null;
+  const L = siteLevels();
   const inPo = (q, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   for (const b of S.bldgs) {
     b.baseEL = null; b.zOff = 0; if (!b.place || !S.siteLv) continue;
@@ -1396,9 +1451,11 @@ function runSet() {
   const plans = S.set.filter(x => x.role === 'plan').map(x => x.f);
   // 1단계: 설계개요(규모 기준값)를 먼저 읽어 둠 — 이후 단계는 이 숫자와 대조
   S.ctx = null; S.locAddr = ''; $('locAddr').value = ''; S.ov = null; S.sa = null; S.north = null; S.ovFile = get('ov') || null; S.setRoles = S.set.map(x => ({ n: x.f.name, r: x.role }));
-  if (plans.length > 1) { resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
+  if (plans.length > 1) { S.place1 = null; S.siteBusy = false; S.ovBusy = !!S.ovFile; resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
   S.multi = false; S.bldgs = []; S.bi = -1; renderBld();
   resetWorker();
+  S.siteFile = get('site') || null; S.siteSent = false; S.siteBusy = !!S.siteFile; S.siteLv = null; S.place1 = null; S.ovBusy = !!S.ovFile;
+  if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf]));
   S.areaFile = null; S.levels = []; S.setLevel = !!level; S.setArea = !!area;
   if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; });
   else $('fAreaTxt').textContent = '+ 면적표 (선택)';
@@ -1412,7 +1469,7 @@ window.__summary = () => {
   const r2 = v => Math.round(v * 100) / 100, a2 = P => r2(P.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6);
   const one = (B, name) => { if (!B.plans || !B.plans.size) return { name, floors: [], top: 0, roofs: [] }; const fl = B === S ? floors() : floorsB(B); const rf = roofsOfB(B, fl);
     return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000), slab: a2(slabsOfB(B, f.planId, f.area)) })), notes: Object.entries(B.baseSlab || {}).filter(([, v]) => v.note).map(([k, v]) => `지하 바닥 ${k.split('|')[0]}: ${v.note}`), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
-  const bl = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => ({ ...one(i === S.bi ? S : b, b.name), place: b.place ? { ok: !!b.place.ok, how: b.place.how || '', score: b.place.score != null ? r2(b.place.score) : null } : null })) : S.plans.size ? [one(S, S.name || '평면')] : [];
+  const bl = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => ({ ...one(i === S.bi ? S : b, b.name), place: b.place ? { ok: !!b.place.ok, how: b.place.how || '', score: b.place.score != null ? r2(b.place.score) : null } : null })) : S.plans.size ? [{ ...one(S, S.name || '평면'), place: S.place1 ? { ok: S.place1.ok, how: S.place1.how, score: Math.round(S.place1.score * 100) / 100 } : null }] : [];
   return { status: $('status').textContent, multi: !!S.multi, roles: (S.setRoles || []).map(x => ({ file: x.n, role: x.r })), plans: S.plans.size, buildings: bl, checklist: (S.chk || []).map(x => ({ st: x.st, title: x.t, detail: x.d })) };
 };
 window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateScene(); showArea(); };

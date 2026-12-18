@@ -4,6 +4,7 @@
 //   node tools/regress.mjs <도면 폴더> --save            기준 저장  → regress-results/<폴더이름>.json
 //   node tools/regress.mjs <도면 폴더>                   기준과 비교 (다르면 종료 코드 1)
 //   옵션: --out <파일>  결과 파일 직접 지정 · --show  브라우저 창을 띄워 봄 · --timeout <초> (기본 600)
+//         --no-shot  그림을 저장하지 않음(기본은 결과 파일 옆에 3D 전체와 지하층 수평 단면 그림을 PNG로 저장)
 import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -53,9 +54,30 @@ await page.evaluate(async names => {
 let last = '', same = 0, sum = null;
 while (Date.now() - t0 < timeout) {
   await page.waitForTimeout(1000);
-  const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && window.__S.multiLoading), s: JSON.stringify(window.__summary()) }));
+  const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && (window.__S.multiLoading || window.__S.siteBusy || window.__S.ovBusy)), s: JSON.stringify(window.__summary()) }));
   if (!st.busy && st.s === last && JSON.parse(st.s).plans > 0) { if (++same >= 5) { sum = JSON.parse(st.s); break; } } else same = 0;
   last = st.s;
+}
+// 그림: 3D 전체(남동쪽 위에서) + 지하층마다 그 층 바닥 위 1.2m에서 수평으로 잘라 위에서 본 것
+const shots = [];
+if (sum && !flag('--no-shot')) {
+  const stem = out.replace(/\.json$/i, ''), safe = n => String(n).replace(/[\\/:*?"<>|\s]+/g, '_');
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const view = page.locator('#viewer');
+  try {
+    await page.evaluate(() => { document.querySelector('#secbar [data-sec="off"]').click(); });
+    await page.waitForTimeout(800); await view.screenshot({ path: stem + '-3d.png' }); shots.push(stem + '-3d.png');
+    const fl = await page.evaluate(() => [...document.querySelectorAll('#secFloor option')].map((o, i) => ({ i, name: o.textContent.split(' · ')[0] })));
+    const base = fl.filter(f => /^B\d|지하/i.test(f.name.trim()));
+    if (base.length) {
+      await page.evaluate(() => document.querySelector('#secbar [data-sec="h"]').click());
+      for (const f of base) {
+        await page.evaluate(i => { const s = document.getElementById('secFloor'); s.value = String(i); s.dispatchEvent(new Event('change')); document.getElementById('secFace').click(); }, f.i);
+        await page.waitForTimeout(800); const fn = `${stem}-${safe(f.name.trim())}.png`; await view.screenshot({ path: fn }); shots.push(fn);
+      }
+      await page.evaluate(() => document.querySelector('#secbar [data-sec="off"]').click());
+    }
+  } catch (e) { console.log('그림 저장 실패: ' + e.message); }
 }
 await browser.close(); srv.close();
 if (!sum) { console.log('시간 안에 끝나지 않았습니다(--timeout으로 늘릴 수 있음). 마지막 상태: ' + (last ? JSON.parse(last).status : '')); process.exit(3); }
@@ -69,6 +91,7 @@ for (const b of sum.buildings) {
   console.log(`· ${b.name} 층별 바닥: ` + b.floors.map(f => `${f.name} ${f.slab ?? '?'}㎡`).join(' · '));
   for (const n of b.notes || []) console.log(`  ${n}`);
 }
+if (shots.length) console.log('그림: ' + shots.map(f => path.basename(f)).join(' · ') + ` (${path.dirname(out)})`);
 for (const b of sum.buildings) console.log(`· ${b.name}: ${b.floors.length}개 층 · 높이 ${b.top}m · 지붕 ${b.roofs.length}곳 ${b.roofs.reduce((t, r) => t + r.m2, 0).toFixed(0)}㎡${b.place ? ` · 배치 ${b.place.ok ? '맞춤' : '못 맞춤'} ${b.place.how}` : ''}`);
 
 if (flag('--save') || !fs.existsSync(out)) {
