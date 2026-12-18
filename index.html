@@ -1216,10 +1216,11 @@ function ensurePH() {
     const p = B.plans.get(top.plan), cores = (p.rooms || []).filter(r => r.g === 'C' && r.poly && r.poly.length >= 3).map(r => r.poly);
     if (!cores.length) { B.phEst = { T, none: true }; return; }
     const U = C.polyUnion(cores); if (!U.length) { B.phEst = { T, none: true }; return; }
-    // 오프셋 거리를 이분 탐색해 개요 면적에 맞춤(-3m ~ +8m)
-    let lo = -3000, hi = 8000, Q = U;
-    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2, R = mid === 0 ? U : C.polyOffset(U, mid); if (A(R) < T) lo = mid; else hi = mid; }
-    Q = C.polyOffset(U, (lo + hi) / 2).filter(q => q.length >= 3); if (!Q.length || Math.abs(A(Q) - T) > T * 0.2) { B.phEst = { T, none: true }; return; }
+    // 오프셋 거리를 이분 탐색해 개요 면적에 맞춤(-3m ~ +15m). 옥탑은 최상층 바닥 밖으로 나가지 않게 바닥과 겹치는 부분만
+    const base = slabsOfB(B, top.plan, top.area), fit = d => { const R = d === 0 ? U : C.polyOffset(U, d); return C.polyIntersect && base.length ? C.polyIntersect(R, base) : R; };
+    let lo = -3000, hi = 15000;
+    for (let k = 0; k < 26; k++) { const mid = (lo + hi) / 2; if (A(fit(mid)) < T) lo = mid; else hi = mid; }
+    let Q = fit((lo + hi) / 2).filter(q => q.length >= 3); if (!Q.length || Math.abs(A(Q) - T) > T * 0.2) { B.phEst = { T, none: true }; return; }
     const id = top.plan + '-옥탑(추정)';
     B.plans.set(id, { id, est: true, titles: ['옥탑(추정)'], void: false, box: p.box, walls: { rects: [], cols: [] }, wallsX: { rects: [] }, openPts: [], slabs: Q.map(q => q.map(v => [Math.round(v[0]), Math.round(v[1])])), R: p.R, shift: p.shift, grid: p.grid, rooms: [], gridN: p.gridN });
     B.rows.push({ name: '옥탑', plan: id, rep: 1, h: 3.5, area: null, est: true });
