@@ -44,7 +44,7 @@
   - `alignPlans`(그리드 기호 맞춤), `parseOverview`(설계개요 표·대지위치·공사명)
   - `placeOnSite`(배치도에 동 놓기), `siteAnalyze`(대지 경계·부속동·부지·레벨·연결통로), `northOf`
   - `facadeRuns` / `glassRuns`, `buildRuby` / `buildDae`
-  - `roofParts`(지상층 지붕 = 이 층 바닥 − 위층 바닥), `polyUnion` / `polyDiff` / `polyIntersect` / `polyOffset`: 다각형 연산은 `lib/clipper`(clipper-lib 6.4.2)를 씁니다. clipper2-js 1.2.4는 오프셋 결과가 틀려 쓰지 않습니다.
+  - `roofParts`(층 천장 = 이 층 바닥 − 위층 바닥. 지하층에도 적용, 맨 위 지하층은 [지하 천장]), `polyUnion` / `polyDiff` / `polyIntersect` / `polyOffset`: 다각형 연산은 `lib/clipper`(clipper-lib 6.4.2)를 씁니다. clipper2-js 1.2.4는 오프셋 결과가 틀려 쓰지 않습니다.
 - `index.html`
   - 화면, 상태 `S`, 여러 동 상태 `S.bldgs`, 체크리스트 `renderChk`, 3D(`geoFor`, `updateScene`)
   - 작업 저장·열기: `__exportState(true)` / `__loadState`
@@ -64,6 +64,9 @@
     - 대지 4,297.74㎡(-1.4%): 배치도에 동 이름이 없어 '대지면적 3% 안 + 레벨 표기가 든 닫힌 선'으로 찾음. 경계선은 평면도 외부참조 레이어에 있음
     - 16개 층(지하 2·지상 13·옥탑), 개요 층수와 일치, 지상 높이 42.4m(개요 42.9m, 단면도 레벨)
     - 지하 바닥: 구조벽 외곽 합침 B2 +510㎡, B1 +162㎡
+    - 건물 위치: 동 이름이 없어 대지 안에서 1층 외곽 모양으로 찾음, 외곽선 일치 89%
+    - 부지 레벨: 건물 외곽 안 레벨 1개(옥상) 빼고 11.15 ~ 11.74(차 0.59m)
+    - 지붕 5곳: B2 397.67㎡(B1이 덮지 않는 부분) · 1F 184.83 · 12F 106.09 · 13F 982.27 · 옥탑 173.22㎡
 - 고친 뒤에는 두 현장의 체크리스트 결과를 바꾸기 전과 비교합니다. 한쪽을 맞추려고 다른 쪽이 흔들리면 그 수정은 하지 않습니다.
   - 비교는 `tools/regress.mjs`로 사용자 PC에서 돌립니다(`tools/README.md`). 고치기 전 커밋으로 `--save` → 작업 브랜치로 돌아와 비교.
   - 도면이 PC에만 있으므로, 원인을 찾을 때는 `tools/probe.mjs`로 글자가 어디에 어떤 개체로 있는지 먼저 봅니다.
