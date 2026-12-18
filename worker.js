@@ -81,6 +81,20 @@ self.onmessage = async ev => {
       const ox = parse(m.buf, m.name); let ov = null;
       try { ov = C.parseOverview(C.flattenBlock(ox, '*Model_Space')); } catch (e) { ov = null; }
       post('overview', { name: m.name, ov });
+    } else if (m.type === 'probe') {
+      // 진단(tools/probe.mjs): 글자가 어느 블록·어떤 종류·어느 레이어에 있는지, 사이트가 읽는 글자에 들어가는지
+      await getLib(); const x = parse(m.buf, m.name), key = m.key || '대지면적', sqz = v => String(v).replace(/\\[A-Za-z][^;]*;|\\P|[{}\s]/g, '');
+      const hits = [], types = {};
+      for (const [bn, b] of x.blocks) for (const e of b.entities || []) {
+        (types[bn] ||= {})[e.type] = (types[bn][e.type] || 0) + 1;
+        let js = ''; try { js = JSON.stringify(e); } catch (er) { continue; }
+        const i = sqz(js).indexOf(key); if (i < 0 || hits.length >= 20) continue;
+        const L = x.layers.get(e.layer || '0');
+        hits.push({ block: bn, type: e.type, layer: e.layer || '0', layerOff: !!(L && (L.off || L.frozen || (L.flags & 1))), textLen: String(e.text || '').length, snip: sqz(js).slice(Math.max(0, i - 30), i + 60) });
+      }
+      const top = Object.entries(types).map(([bn, t]) => ({ block: bn, n: Object.values(t).reduce((a, b) => a + b, 0), types: Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + v).join(', ') })).sort((a, b) => b.n - a.n).slice(0, 8);
+      let ms = null; try { const f = C.flattenBlock(x, '*Model_Space'); ms = { texts: f.texts.length, keyTexts: f.texts.filter(t => sqz(t.t).includes(key)).map(t => t.t).slice(0, 5), parsed: !!C.parseOverview(f) }; } catch (er) { ms = { err: String(er.message || er) }; }
+      post('probe', { name: m.name, key, hits, top, ms });
     } else if (m.type === 'site') {
       // 배치도: 동 이름 근처 선에 각 동 1층 외곽을 맞춤(평면 작업 상태는 건드리지 않음)
       await getLib();

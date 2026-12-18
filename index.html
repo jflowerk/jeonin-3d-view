@@ -1203,7 +1203,7 @@ function renderChk() {
   }
   else if (!S.multi && S.plans.size && S.rows.length) items.push(...singleChk());
   { const F = facadeStats(); if (F.length) { const anyBlank = F.some(f => f.blank > 15), anyEv = F.some(f => f.ev);
-    items.push([anyBlank ? 'warn' : 'ok', '벽·외피', F.map(f => `${f.name}: 구조벽 ${f.sw} · 내벽·판넬 ${f.xw} · 외피 벽 ${f.solid}% / 유리 ${f.glass}%` + (f.blank ? ` / 근거 없음 ${f.blank}% → ${f.infer === 'glass' ? '유리' : '벽'}로 추정` : '')).join(' / ')
+    items.push([anyBlank ? 'warn' : 'ok', '벽·외피', F.map(f => `${f.name}: 구조벽 ${f.sw} · 내벽·판넬 ${f.xw} · 외피 벽 ${f.solid}% / 유리 ${f.glass}%` + (f.blank ? ` / 근거 없음 ${f.blank}% → ${f.infer === 'glass' ? '유리로' : '벽으로'} 추정` : '')).join(' / ')
       + (anyEv ? ' · 유리는 창호(CW·창) 선이 있는 외곽만' : ' · 창호 근거 없는 저장본 → 벽 없는 외곽을 유리로 봄') + (anyBlank ? ' · 입면도·마감도면이 있으면 확정할 수 있음' : '')]); } }
   if (S.north) items.push(['ok', '방위', `배치도 방위 기호(${S.north.src}) · 북쪽 = 도면 ${Math.round(S.north.deg)}° 방향`]);
   { const C = S.ctx, A = S.locAddr || (S.ov && S.ov.addr) || '';
