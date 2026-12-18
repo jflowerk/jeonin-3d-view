@@ -271,7 +271,7 @@ function openFile(f, role) {
   if (!f) return;
   if (role === 'plan' && S.reading) resetWorker();
   f.arrayBuffer().then(buf => {
-    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').innerHTML = `<strong>${esc(f.name)}</strong><br><span class="hint">${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기</span>`; }
+    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
     else { $('fLevelTxt').textContent = '단면도: ' + f.name; progSet('level', 'run'); }
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
@@ -838,7 +838,7 @@ async function loadSample(dIn) {
     renderLayers(); setSample(true);
     $('cardInfo').textContent = `${S.clusters.length}개 · 샘플`;
     renderCards(); renderRows(); renderBld(); updateScene(true);
-    $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">올리면 샘플 대신 내 도면으로 바뀝니다</span>';
+    $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">올리면 샘플 대신 내 도면으로 바뀝니다</span>'; $('drop').classList.remove('small'); $('drop').title = '';
     const fl = floors();
     status(`샘플: 오피스텔 ${fl.length}개 층 · 평면 ${S.plans.size}개 · 내 DWG를 올리면 바뀝니다`);
   } catch (e) { status('샘플을 불러오지 못했습니다'); }
@@ -877,7 +877,7 @@ window.__loadState = async (st, label) => {
   S.saved = label || st.name || '';
   $('sampleNote').textContent = `저장한 작업: ${S.saved}`;
   $('segInfo').textContent = '저장한 작업의 계산 결과(원본 도면은 저장하지 않음)';
-  $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">원본을 올리면 새로 읽습니다</span>';
+  $('fPlanTxt').innerHTML = '<strong>평면도 DWG</strong><br><span class="hint">원본을 올리면 새로 읽습니다</span>'; $('drop').classList.remove('small'); $('drop').title = '';
   $('blk').innerHTML = '<option>저장된 결과</option>'; $('cardInfo').textContent = `${S.clusters.length}개 · 저장본`;
   if (S.area) $('fAreaTxt').textContent = '면적표: ' + S.area.name + ' (저장본)';
   if (S.multi) { renderBld(); lockWorkerUi(); }
