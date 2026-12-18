@@ -677,15 +677,16 @@ function rectSnap(P) {
   return P;
 }
 function slabsOf(planId, area) { return slabsOfB(S, planId, area); }
-function geoFor(planId, h, slabT, area, B = S, bk = '') {
-  const key = bk + '|' + planId + '_' + h + '_' + slabT + '_' + area;
+function geoFor(planId, h, slabT, area, B = S, bk = '', base = false) {
+  const key = bk + '|' + planId + '_' + h + '_' + slabT + '_' + area + (base ? '_B' : '');
   if (geoCache.has(key)) return geoCache.get(key);
   const p = B.plans.get(planId), o = originB(B), sl = slabsOfB(B, planId, area), dx = p.shift.dx - o[0], dy = p.shift.dy - o[1];
   const mesh = C.planMesh({ ...p, slabs: sl, shift: { dx, dy } }, h, slabT);
   const mk = arr => { const g = new THREE.BufferGeometry(); const a = new Float32Array(arr.length); for (let i = 0; i < arr.length; i++) a[i] = arr[i] / 1000; g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeVertexNormals(); return g; };
   const w = mk(mesh.walls), s = mk(mesh.slabs);
   // 유리 외피: 외곽선 중 벽이 닿지 않는 구간(커튼월·창)에 얇은 유리판 + 멀리언
-  let runs = [], blank = []; try { const fr = C.facadeRuns(p, sl); runs = fr.infer === 'glass' ? fr.glass.concat(fr.blank) : fr.glass; blank = fr.infer === 'glass' ? [] : fr.blank; } catch (e) { runs = []; }
+  // 지하층: 땅속 외벽이므로 근거 없는 구간은 유리로 추정하지 않고 벽(불투명 판)으로. 창호 선이 있는 곳(썬큰 등)만 유리
+  let runs = [], blank = []; try { const fr = C.facadeRuns(p, sl), gl = fr.infer === 'glass' && !base; runs = gl ? fr.glass.concat(fr.blank) : fr.glass; blank = gl ? [] : fr.blank; } catch (e) { runs = []; }
   const gv = [], lv = [], tg = 40, z0 = slabT, z1 = h;
   for (const [ax0, ay0, bx0, by0] of runs) {
     const ax = ax0 + dx, ay = ay0 + dy, bx = bx0 + dx, by = by0 + dy, L = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / L * tg, ny = (bx - ax) / L * tg;
@@ -718,7 +719,7 @@ function updateScene(fit) {
     const tgt = bi < 0 ? curGrp : new THREE.Group(); if (bi >= 0) { placeGroup(tgt, B, bi); if (bi === S.bi) curGrp.add(tgt); else root.add(tgt); }
     const bfl = B === S ? fl : floorsB(B);
   bfl.forEach((f, i) => {
-    const g = geoFor(f.planId, f.h, slabT, f.area, B, String(bi));
+    const g = geoFor(f.planId, f.h, slabT, f.area, B, String(bi), isBase(f));
     const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
     if (showW) { grp.add(new THREE.Mesh(g.w, matW)); grp.add(new THREE.LineSegments(g.we, matWE)); grp.add(new THREE.Mesh(g.w, capW)); }
     if (showW && g.bl && g.bl.attributes.position.count) grp.add(new THREE.Mesh(g.bl, matW));
