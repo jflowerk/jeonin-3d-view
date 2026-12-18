@@ -261,7 +261,7 @@ worker.onmessage = ev => {
   else if (m.type === 'built') onBuilt(m);
   else if (m.type === 'area') onArea(m);
   else if (m.type === 'site') onSite(m);
-  else if (m.type === 'overview') { S.ov = m.ov; S.ovBusy = false; renderChk(); singleSite(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
+  else if (m.type === 'overview') { S.ov = m.ov; S.ovBusy = false; if (S.multi && !S.multiLoading && ensurePH()) { renderRows(); updateScene(); } renderChk(); singleSite(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
   else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); S.secLv = m.levels; addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`);
     // 면적표로 층을 이미 묶었으면(단면도가 늦게 온 경우) 단면도 레벨로 층고를 다시 계산
     if (S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); } }
@@ -559,7 +559,7 @@ function renderRows() {
     updateScene(); showTotal();
   });
   $('rows').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { S.rows.splice(+b.dataset.del, 1); renderRows(); updateScene(); });
-  $('lvPlan').innerHTML = opts.map(o => `<option${o === S.ref ? ' selected' : ''}>${o}</option>`).join('');
+  $('lvPlan').innerHTML = opts.filter(o => !S.plans.get(o).est).map(o => `<option${o === S.ref ? ' selected' : ''}>${o}</option>`).join('');
   showTotal();
 }
 function floors() { return floorsB(S); }
@@ -768,6 +768,7 @@ function geoFor(planId, h, slabT, area, B = S, bk = '', base = false) {
 }
 function updateScene(fit) {
   if (!S.plans.size) return;
+  if (ensurePH()) renderRows();
   S.baseSlab = {}; (S.bldgs || []).forEach(b => { b.baseSlab = {}; });
   roofGeo.forEach(g => g.dispose()); roofGeo = [];
   geoCache.forEach(g => { g.w.dispose(); g.s.dispose(); g.e.dispose(); g.we.dispose(); g.gl.dispose(); g.ml.dispose(); g.bl && g.bl.dispose(); }); geoCache.clear();
@@ -1001,7 +1002,7 @@ window.__exportState = (full) => {
   if (!S.plans.size || !S.rows.length) return null;
   const R = v => Math.round(v), RP = a => a.map(q => q.map(R));
   // 평면: 3D에 필요한 벽·바닥 + (full이면) 상부 오픈·조각 합침·그리드 등 판단에 쓴 값까지. 무거운 실 구획·조각은 뺀다
-  const slimPlan = p => { const o = full ? { ...p } : { id: p.id, box: p.box, R: p.R, shift: p.shift, titles: p.titles || [] };
+  const slimPlan = p => { const o = full ? { ...p } : { id: p.id, box: p.box, R: p.R, shift: p.shift, titles: p.titles || [], ...(p.est ? { est: true } : {}) };
     for (const k of Object.keys(o)) if (o[k] && (ArrayBuffer.isView(o[k]) || o[k] instanceof Map || o[k] instanceof Set)) delete o[k];
     o.walls = { rects: ((p.walls && p.walls.rects) || []).map(r => r.map(R)), cols: ((p.walls && p.walls.cols) || []).map(RP) }; o.wallsX = { rects: ((p.wallsX && p.wallsX.rects) || []).map(r => r.map(R)), cols: [] }; o.slabs = (p.slabs || []).map(RP); o.rooms = []; return o; };
   const slimPlans = P => [...P.values()].map(slimPlan);
@@ -1201,10 +1202,35 @@ function bridgeLevel(br) {
   return { z0: f.z / 1000, z1: (f.z + f.h) / 1000, txt: `${k + 1}층 레벨` };
 }
 // 동별 벽·외피 요약: 근거 없는 외곽 구간은 같은 동에서 확인된 재료(벽이 많으면 벽, 유리가 많으면 유리)로 추정
+// 설계개요에 옥탑(PH) 면적이 있는데 옥탑 평면이 없는 동(여러 동): 최상층 코어(계단·승강기) 실을 합쳐 개요 면적만큼 넓히거나 줄인
+// 추정 평면을 만들어 옥탑 줄로 올린다(층고 가정 3.5m). 코어 실이 없으면 추정하지 않고 체크리스트에 '제외'로 남김.
+// 한 번 만든 뒤 사용자가 옥탑 줄을 지우면 다시 넣지 않음(추정 평면이 남아 있으면 건너뜀)
+function ensurePH() {
+  if (!S.multi || !S.ov || !S.bldgs.length || !C.polyUnion || !C.polyOffset) return false;
+  const A = P => Math.abs(P.reduce((t, q) => t + polyArea(q), 0)) / 1e6; let add = false;
+  S.bldgs.forEach((b, i) => {
+    const B = i === S.bi ? S : b, o = ovB(b.name), T = o && o.floors && o.floors.PH;
+    if (!(T > 0) || !B.plans || !B.plans.size || !B.rows || !B.rows.length) return;
+    if (B.rows.some(r => /옥탑|PH/i.test(r.name)) || [...B.plans.values()].some(p => p.est)) return;
+    const top = aboveRows(B).filter(r => B.plans.has(r.plan)).pop(); if (!top) return;
+    const p = B.plans.get(top.plan), cores = (p.rooms || []).filter(r => r.g === 'C' && r.poly && r.poly.length >= 3).map(r => r.poly);
+    if (!cores.length) { B.phEst = { T, none: true }; return; }
+    const U = C.polyUnion(cores); if (!U.length) { B.phEst = { T, none: true }; return; }
+    // 오프셋 거리를 이분 탐색해 개요 면적에 맞춤(-3m ~ +8m)
+    let lo = -3000, hi = 8000, Q = U;
+    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2, R = mid === 0 ? U : C.polyOffset(U, mid); if (A(R) < T) lo = mid; else hi = mid; }
+    Q = C.polyOffset(U, (lo + hi) / 2).filter(q => q.length >= 3); if (!Q.length || Math.abs(A(Q) - T) > T * 0.2) { B.phEst = { T, none: true }; return; }
+    const id = top.plan + '-옥탑(추정)';
+    B.plans.set(id, { id, est: true, titles: ['옥탑(추정)'], void: false, box: p.box, walls: { rects: [], cols: [] }, wallsX: { rects: [] }, openPts: [], slabs: Q.map(q => q.map(v => [Math.round(v[0]), Math.round(v[1])])), R: p.R, shift: p.shift, grid: p.grid, rooms: [], gridN: p.gridN });
+    B.rows.push({ name: '옥탑', plan: id, rep: 1, h: 3.5, area: null, est: true });
+    B.phEst = { T, a: A(Q), n: cores.length, d: Math.round((lo + hi) / 2) }; add = true;
+  });
+  return add;
+}
 function facadeStats() {
   const BS = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => [i === S.bi ? S : b, b.name]) : [[S, S.name || '평면']], out = [];
   for (const [B, name] of BS) { if (!B.plans || !B.plans.size || !B.rows) continue;
-    const ids = [...new Set(B.rows.map(r => r.plan).filter(id => B.plans.has(id)))]; let sw = 0, xw = 0, ev = false; const L = { solid: 0, glass: 0, blank: 0 };
+    const ids = [...new Set(B.rows.map(r => r.plan).filter(id => B.plans.has(id) && !B.plans.get(id).est))]; let sw = 0, xw = 0, ev = false; const L = { solid: 0, glass: 0, blank: 0 };
     for (const id of ids) { const p = B.plans.get(id); sw += p.walls.rects.length; xw += ((p.wallsX && p.wallsX.rects) || []).length; if (Array.isArray(p.openPts)) ev = true;
       try { const fr = C.facadeRuns(p, slabsOfB(B, id)); for (const k in L) L[k] += fr.len[k]; } catch (e) { } }
     const T = L.solid + L.glass + L.blank || 1, pc = v => Math.round(v / T * 100);
@@ -1301,10 +1327,11 @@ function renderChk() {
       const miss = want ? want.filter(k => !have.includes(k)) : [];
       // 개요에 옥탑(PH) 면적이 있는데 옥탑 줄이 없으면 표시(높이·지붕에 빠져 있음)
       const B = S.bldgs.indexOf(b) === S.bi ? S : b, ph = o && o.floors && o.floors.PH > 0 && !(B.rows || []).some(r => /옥탑|PH/i.test(r.name)) ? o.floors.PH : null;
-      return { b, want, have, miss, o, ph }; });
+      const er = (B.rows || []).find(r => B.plans && B.plans.has(r.plan) && B.plans.get(r.plan).est), est = er ? ({ ...(B.phEst && B.phEst.a ? B.phEst : { T: o && o.floors ? o.floors.PH : null, a: B.plans.get(er.plan).slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6, n: null }), h: er.h }) : null;
+      return { b, want, have, miss, o, ph, est, nocore: ph && B.phEst && B.phEst.none }; });
     const voids = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b; return (B.rows || []).filter((r, i, A) => B.plans && B.plans.get(r.plan) && B.plans.get(r.plan).void && A.findIndex(q => q.plan === r.plan) === i).map(r => `${b.name} ${r.name.replace('F', '층')}`); }).flat();
-    items.push([fl.some(x => x.miss.length || x.ph) ? 'warn' : fl.every(x => x.want) ? 'ok' : 'warn', '동별 층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''), fl.map(x => `${x.b.name} ${x.have.length}개 층` + (x.want ? (x.miss.length ? ` · 개요에 있는 ${x.miss.map(k => k.replace('F', '층') + '(' + f0(x.o.floors[k]) + '㎡)').join(', ')} 평면을 못 찾음` : ' ✓') : ' · 개요에 없음') + (x.ph ? ` · 개요 옥탑 ${f0(x.ph)}㎡ 평면 없음(높이·지붕에 빠짐)` : '')).join(' / ') + (fl.some(x => x.miss.length) ? ' → 동을 눌러 평면 카드에서 [층으로 추가]' : '')]);
-    const tops = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b, f = B.plans && B.plans.size ? floorsB(B) : []; const top = f.length ? (f[f.length - 1].z + f[f.length - 1].h) / 1000 : 0; return { b, top }; });
+    items.push([fl.some(x => x.miss.length || x.ph || x.est) ? 'warn' : fl.every(x => x.want) ? 'ok' : 'warn', '동별 층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''), fl.map(x => `${x.b.name} ${x.have.length}개 층` + (x.want ? (x.miss.length ? ` · 개요에 있는 ${x.miss.map(k => k.replace('F', '층') + '(' + f0(x.o.floors[k]) + '㎡)').join(', ')} 평면을 못 찾음` : ' ✓') : ' · 개요에 없음') + (x.est ? ` · 옥탑 추정: 개요 ${f2(x.est.T)}㎡ → 최상층 코어${x.est.n ? ` ${x.est.n}곳` : ''} 위 ${f0(x.est.a)}㎡, 층고 가정 ${x.est.h}m` : x.ph ? ` · 개요 옥탑 ${f0(x.ph)}㎡ 평면 없음${x.nocore ? '(최상층에 계단·승강기 실이 없어 위치 추정 못 함 → 제외)' : '(높이·지붕에 빠짐)'}` : '')).join(' / ') + (fl.some(x => x.miss.length) ? ' → 동을 눌러 평면 카드에서 [층으로 추가]' : '')]);
+    const tops = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b, f = B.plans && B.plans.size ? floorsB(B).filter(x => !/옥탑|PH/i.test(x.name)) : []; const top = f.length ? (f[f.length - 1].z + f[f.length - 1].h) / 1000 : 0; return { b, top }; });
     const mx = Math.max(...tops.map(t => t.top)), nmax = Math.max(...S.bldgs.map(b => aboveRows(b).length));
     const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
     // 층고 근거(단면도·입면도·평면 레벨)가 없으면 가정값이므로 실패(✕)가 아니라 추정(⚠). 공통 층고는 현장 자료가 말할 때만 쓰므로 자동으로 넣지 않고 제안만
