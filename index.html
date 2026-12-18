@@ -204,7 +204,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
   <div class="viewer" id="viewer">
     <div class="vbar" id="vbar" hidden><span class="vgrp" id="views"><button data-view="3d" class="on">3D</button><button data-view="top">평면</button><button data-view="front">정면</button><button data-view="right">우측</button><button data-view="back">배면</button><button data-view="left">좌측</button></span><button id="vWall" class="on">벽</button><button id="vSlab" class="on">슬래브</button><button id="vGlass" class="on" title="외곽선 중 벽이 없는 구간(유리·커튼월·창)을 유리로 채움">유리 외피</button><button id="vGround" title="1층 바닥(GL)까지 땅을 채워 지하층이 묻힌 모습">지반</button><button id="vCeil" title="맨 위 지하층 외곽대로 1층 바닥 슬래브를 덮음">지하 천장</button><button id="vExp">층 띄워보기</button><button id="vFit">전체 보기</button></div>
     <div class="empty" id="empty"><div><strong>평면도 DWG를 올리면 여기에 3D 매스가 세워집니다</strong>평면 블록 → 층별 평면 자동 분리 → 벽 인식 → 층 쌓기 순서로 진행됩니다</div></div>
-    <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h">수평</button><button data-sec="x">세로 ↔</button><button data-sec="y">세로 ↕</button>
+    <div class="secbar" id="secbar" hidden><span class="lbl">단면</span><button data-sec="off" class="on">끄기</button><button data-sec="h" title="수평면으로 잘라 위를 걷어냄 · 높이(EL)를 옮기며 층 평면처럼 봄">수평</button><button data-sec="x" title="남북으로 세운 면으로 잘라 동쪽을 걷어냄 · 동서로 옮기며 단면처럼 봄">동서 단면</button><button data-sec="y" title="동서로 세운 면으로 잘라 남쪽을 걷어냄 · 남북으로 옮기며 단면처럼 봄">남북 단면</button>
       <span id="secCtl" hidden class="secctl"><input type="range" id="secRange" aria-label="자르는 위치"><b id="secVal" class="num"></b><span id="secFloorBox"><select id="secFloor" aria-label="층 높이에 맞추기"></select></span><button id="secFlip">반대쪽</button><button id="secFace">단면 정면</button></span></div>
     <div class="vstat num" id="vstat" hidden></div>
   </div>
@@ -727,8 +727,9 @@ function setSection(mode, keep) {
 }
 function applySection() {
   const m = SEC.mode, v = SEC.v, s = SEC.flip ? 1 : -1;
-  const n = m === 'h' ? new THREE.Vector3(0, 0, s) : m === 'x' ? new THREE.Vector3(s, 0, 0) : new THREE.Vector3(0, s, 0);
-  SEC.plane.set(n, -s * v);
+  // 기본 카메라가 남동쪽 위에 있으므로 수평은 위, 동서 단면은 동쪽, 남북 단면은 남쪽(카메라 쪽)을 걷어내 잘린 면이 보이게 함
+  const n = m === 'h' ? new THREE.Vector3(0, 0, s) : m === 'x' ? new THREE.Vector3(s, 0, 0) : new THREE.Vector3(0, -s, 0);
+  SEC.plane.set(n, m === 'y' ? s * v : -s * v);
   $('secVal').textContent = m === 'h' ? `EL ${v >= 0 ? '+' : ''}${v.toFixed(2)}m` : `${m === 'x' ? '동서' : '남북'} ${(v - secRange()[0]).toFixed(1)}m`;
   // 자르는 위치 표시 틀
   guide.clear();
@@ -751,7 +752,7 @@ $('secFloor').onchange = e => {
 };
 $('secFace').onclick = () => {
   const m = SEC.mode, f = SEC.flip;
-  setView(m === 'h' ? (f ? 'bottom' : 'top') : m === 'x' ? (f ? 'left' : 'right') : (f ? 'front' : 'back'));
+  setView(m === 'h' ? (f ? 'bottom' : 'top') : m === 'x' ? (f ? 'left' : 'right') : (f ? 'back' : 'front'));
 };
 
 // ── 고정 뷰(정투영, 회전 잠금) ──
