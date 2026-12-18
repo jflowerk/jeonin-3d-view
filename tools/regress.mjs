@@ -24,7 +24,10 @@ if (!files.length) { console.log('DWG·DXF 파일이 없습니다: ' + dir); pro
 
 // 정적 서버(사이트 폴더 그대로)
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css' };
+// 도면은 /__dwg/<번호>로 내줌(크기 제한 없이 페이지가 받아 감)
 const srv = http.createServer((q, r) => {
+  const m = q.url.match(/^\/__dwg\/(\d+)$/);
+  if (m && files[+m[1]]) { r.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(files[+m[1]]).size }); fs.createReadStream(files[+m[1]]).pipe(r); return; }
   const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
   if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
   r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
@@ -39,7 +42,12 @@ const errors = []; page.on('pageerror', e => errors.push(e.message));
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => typeof window.__summary === 'function');
 console.log(`도면 ${files.length}개 읽는 중…`);
-await page.setInputFiles('#fPlan', files.map(f => ({ name: path.basename(f), mimeType: 'application/octet-stream', buffer: fs.readFileSync(f) })));
+// [도면 폴더 열기]와 같게: 페이지가 파일을 받아 입력 칸에 넣고 change를 일으킴
+await page.evaluate(async names => {
+  const fl = await Promise.all(names.map(async (n, i) => new File([await (await fetch('/__dwg/' + i)).blob()], n)));
+  const dt = new DataTransfer(); fl.forEach(f => dt.items.add(f));
+  const inp = document.getElementById('fPlan'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+}, files.map(f => path.basename(f)));
 
 // 끝났는지: 진행 막대가 멈추고 요약이 5초 동안 그대로면 끝으로 봄
 let last = '', same = 0, sum = null;
