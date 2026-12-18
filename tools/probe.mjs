@@ -38,3 +38,4 @@ for (const h of res.hits) console.log(`  블록 ${h.block} · ${h.type} · 레�
 const m = res.ms;
 console.log('\n[사이트가 읽는 모형 공간 글자]');
 console.log(m.err ? `  오류: ${m.err}` : `  글자 ${m.texts}개 · '${key}' 포함 ${m.keyTexts.length}개${m.keyTexts.length ? ' (' + m.keyTexts.join(' / ') + ')' : ''} · 설계개요 표 인식 ${m.parsed ? '성공' : '실패'}`);
+if (m.ov) console.log('  읽은 값: ' + JSON.stringify(m.ov));

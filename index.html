@@ -1155,9 +1155,9 @@ function singleChk() {
   // 높이(지상 1층 바닥 ~ 옥탑 제외 최상층 위)
   { const g = fl.find(f => !isB(f.name)), tops = fl.filter(f => !isB(f.name) && !isTop(f.name)), last = tops[tops.length - 1];
     const h = g && last ? (last.z + last.h - g.z) / 1000 : 0, all = g && fl.length ? (fl[fl.length - 1].z + fl[fl.length - 1].h - g.z) / 1000 : 0;
-    const lv = S.levels && S.levels.length, oh = o && o.height;
-    const st = !oh ? 'warn' : lv ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 ? 'ok' : 'warn') : 'warn';
-    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (lv ? ' · 층고는 단면도 레벨' : ' · 단면도가 없어 층고는 가정값')]); }
+    const lv = S.levels && S.levels.length, hasLv = (S.setRoles || []).some(x => x.r === 'level'), oh = o && o.height;
+    const st = !oh ? 'warn' : hasLv ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 ? 'ok' : 'warn') : 'warn';
+    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (hasLv ? ' · 층고는 단면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')]); }
   return out;
 }
 function renderChk() {
@@ -1173,7 +1173,7 @@ function renderChk() {
   if (S.ov) { const o = S.ov; items.push(['ok', `규모 기준값 (설계개요 ${o.sheet || ''})`, `대지 ${f2(o.site)}㎡ · 건축 ${f2(o.bldgArea)}㎡ · 연면적 ${f2(o.gfa)}㎡ · 건폐율 ${o.bcr ?? '—'}% · 용적률 ${o.far ?? '—'}% · ${o.floors ? o.floors.text : ''} · 높이 ${o.height ?? '—'}m · 동 ${(o.bldgs || []).filter(b => b.kind === 'main').length}개 + 부속 ${(o.bldgs || []).filter(b => b.kind === 'annex').length}개` + (o.sheets && o.sheets.length > 1 ? ` (개요 ${o.sheets.length}장 중 ${o.sheet} 사용)` : '')]); }
   else items.push([S.ovFile && S.ovBusy ? 'wait' : 'bad', '규모 기준값', S.ovFile ? (S.ovBusy ? '설계개요 읽는 중' : `${S.ovFile.name}에서 설계개요 표(대지면적 칸)를 찾지 못해 숫자 대조를 할 수 없습니다`) : '설계개요가 없어 숫자 대조를 할 수 없습니다']);
   // 3 대지
-  if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '')]); }
+  if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '') + (L.byArea ? ' · 동 이름이 없어 대지면적이 맞는 닫힌 선으로 찾음' : '')]); }
   else items.push([S.siteFile ? (S.multiLoading || S.siteBusy ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading || S.siteBusy ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음']);
   // 부지 레벨(평탄 여부·동별 바닥 레벨)
   if (S.siteLv) { const v = S.siteLv, d = v.max - v.min, flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0);

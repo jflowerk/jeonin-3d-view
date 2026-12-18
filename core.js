@@ -48,10 +48,10 @@ function lwPts(verts, closed) {
 }
 
 export function indexDb(db) {
-  const blocks = new Map(), layers = new Map();
-  for (const b of db.tables.BLOCK_RECORD.entries) blocks.set(b.name, b);
+  const blocks = new Map(), layers = new Map(), byHandle = new Map();
+  for (const b of db.tables.BLOCK_RECORD.entries) { blocks.set(b.name, b); if (b.handle != null) byHandle.set(String(b.handle), b); }
   for (const l of db.tables.LAYER.entries) layers.set(l.name, l);
-  return { db, blocks, layers };
+  return { db, blocks, layers, byHandle };
 }
 
 export function blockCandidates(ix) {
@@ -107,6 +107,13 @@ export function flattenBlock(ix, rootName) {
       const lay = (raw === '0' && parentLayer) ? parentLayer : raw;
       const t = e.type;
       const flip = e.extrusionDirection && e.extrusionDirection.z < -0.5;
+      // 표(ACAD_TABLE): 칸 글자·선은 표가 가리키는 숨은 블록(*T…)에 있음 → 표 위치에 그 블록을 끼워 넣은 것처럼 펼침
+      if (t === 'ACAD_TABLE') {
+        const b = ix.byHandle && e.blockRecordHandle != null ? ix.byHandle.get(String(e.blockRecordHandle)) : null; if (!b || !b.entities) continue;
+        const ip = e.startPoint || e.insertionPoint || { x: 0, y: 0 }, dv = e.directionVector, ang = dv && (dv.x || dv.y) ? Math.atan2(dv.y, dv.x) : 0;
+        walk(b.entities, mul(m, mul(tr(ip.x, ip.y), rot(ang))), lay, depth + 1);
+        continue;
+      }
       if (t === 'INSERT') {
         const b = ix.blocks.get(e.name); if (!b || !b.entities) continue;
         const bp = b.basePoint || { x: 0, y: 0 };
@@ -1405,13 +1412,15 @@ export function parseOverview(flat) {
   g('site', /^대지면적/); g('bldgArea', /^건축면적/); g('gfa', /^연면적$/); g('bcr', /^건폐율|^계획$/);
   { const k = N.find(t => /^건폐율/.test(t.s)); if (k) { const c = N.filter(t => /%/.test(t.s) && Math.abs(t.y - k.y) < 1500 && t.x > k.x).sort((p, q) => Math.abs(p.y - k.y + 500) - Math.abs(q.y - k.y + 500))[0]; if (c) ov.bcr = numOf(c.s); } }
   { const k = N.find(t => /^용적률$/.test(t.s)); if (k) { const c = N.filter(t => /%/.test(t.s) && Math.abs(t.y - k.y) < 1500 && t.x > k.x).sort((p, q) => Math.abs(p.y - k.y + 500) - Math.abs(q.y - k.y + 500))[0]; if (c) ov.far = numOf(c.s); } }
-  { const r = N.filter(t => /^규모/.test(t.s))[0]; if (r) { const c = N.find(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /층/.test(t.s)); if (c) { const m = c.s.match(/지하(\d+)층/), n = c.s.match(/지상(\d+)층/); ov.floors = { above: n ? +n[1] : numOf(c.s), below: m ? +m[1] : 0, text: c.t }; } } }
-  { const r = N.find(t => /^(건축물)?(최고)?높이$/.test(t.s)); if (r) { const c = N.find(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /\d/.test(t.s)); if (c) ov.height = numOf(c.s); } }
+  // 규모: '규모'·'건축물의 규모' 오른쪽 같은 줄. '지하 2층'·'지상 13층'이 칸으로 나뉘어 있으면 합쳐 읽음
+  { const r = N.filter(t => /^(건축물의?)?규모/.test(t.s))[0]; if (r) { const cs = N.filter(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /층/.test(t.s)).sort((p, q) => p.x - q.x);
+    if (cs.length) { const all = cs.map(c => c.s).join(' '), m = all.match(/지하(\d+)층/), n = all.match(/지상(\d+)층/); ov.floors = { above: n ? +n[1] : numOf(cs[0].s), below: m ? +m[1] : 0, text: cs.map(c => c.t).join(', ') }; } } }
+  { const r = N.find(t => /^(건축물의?)?(최고)?높이$/.test(t.s)); if (r) { const c = N.filter(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /\d/.test(t.s)).sort((p, q) => p.x - q.x)[0]; if (c) ov.height = numOf(c.s); } }
   // 대지위치·공사명: 항목 오른쪽 같은 줄 글자(숫자만 있는 칸 제외). 장 안에서 못 찾으면 도면 전체에서
   const rightText = (re) => { for (const P of [N, T]) { const k = P.find(t => re.test(t.s)); if (!k) continue; const c = P.filter(t => t !== k && t.x > k.x && Math.abs(t.y - k.y) < 600 && /[가-힣]/.test(t.s) && !re.test(t.s) && !/^[:：]$/.test(t.s)).sort((p, q) => p.x - q.x)[0]; if (c) return String(c.t).replace(/^[\s:：]+/, '').trim(); } return null; };
   { const a = rightText(/^(대지위치|대지의위치|소재지|대지소재지|건축위치)$/); if (a) ov.addr = a; }
   { const n = rightText(/^(공사명|사업명|건축물명칭|건축물의명칭|계획명|과업명)$/); if (n) ov.title = n; }
-  { const r = N.find(t => /^구조$/.test(t.s)); if (r) { const c = N.find(t => t.x > r.x && Math.abs(t.y - r.y) < 600); if (c) ov.structure = c.t; } }
+  { const r = N.find(t => /^(건축물의?)?구조$/.test(t.s)); if (r) { const c = N.find(t => t.x > r.x && Math.abs(t.y - r.y) < 600); if (c) ov.structure = c.t; } }
   // 동별 표: 열 머리글
   const H = N.filter(t => /^(\d+)층$|^지하\d+층$|^옥탑$|^연면적$|^건축면적$/.test(t.s));
   const heads = H.map(t => ({ x: t.x, y: t.y, k: /^옥탑$/.test(t.s) ? 'PH' : /^건축면적$/.test(t.s) ? 'fp' : /^연면적$/.test(t.s) ? 'gfa' : /^지하(\d+)층$/.test(t.s) ? 'B' + t.s.match(/\d+/)[0] : t.s.match(/\d+/)[0] + 'F' }));
@@ -1535,6 +1544,18 @@ export function siteAnalyze(flat, ov, bldgLabels, skip, extra = {}) {
     cand.sort((p, q) => tgt ? Math.abs(p.a - tgt) - Math.abs(q.a - tgt) : p.a - q.a);
     if (cand[0]) { const L = cand[0]; res.lot = { pts: L.pts, area: L.a, layer: flat.layerNames[L.l], target: tgt || null, diff: tgt ? (L.a - tgt) / tgt : null, gap: L.gap || 0 }; }
   }
+  // 동 이름을 배치도에서 못 찾았을 때(단일 동은 배치도에 동 이름이 없는 경우가 많음): 설계개요 대지면적과 3% 안으로 맞는 고리
+  // 배치도 파일에 층별 평면 사본이 함께 들어 있는 경우가 있어 면적만으로는 엉뚱한 고리를 잡음 → 레벨 표기(EL·FL·GL…)가 모인 고리만 후보로
+  const LV = /(F\.?\s*H|F\.?\s*L|E\.?\s*L|G\.?\s*L|S\.?\s*L)\s*\.?\s*[:=]?\s*([+\-±]?\s*\d{1,4}(?:[.,]\d+)?)/i;
+  const lvPts = texts.filter(t => LV.test(String(t.t))).map(t => [t.x, t.y]);
+  if (!res.lot && !labs.length && ov && ov.site && lvPts.length >= 3) {
+    const tgt = ov.site, pick = LS => LS.filter(L => Math.abs(L.a - tgt) / tgt < 0.03).map(L => ({ L, n: lvPts.filter(q => inPoly(q, L.pts)).length })).filter(o => o.n >= 3)
+      .sort((p, q) => q.n - p.n || Math.abs(p.L.a - tgt) - Math.abs(q.L.a - tgt));
+    let cand = pick(loops);
+    // 대지 경계선이 평면도 외부참조 레이어에 그려진 경우(평면도 레이어는 위에서 빼 둠) → 뺀 레이어까지 넣어 다시 찾음
+    if (!cand.length && skip) { const all = flat.closed.map(c => ({ l: c.l, pts: c.pts })).concat(chainLoops(flat, null), layerFaces(flat, null)); for (const L of all) L.a = polyA(L.pts) / 1e6; cand = pick(all); }
+    if (cand[0]) { const L = cand[0].L; res.lot = { pts: L.pts, area: L.a, layer: flat.layerNames[L.l], target: tgt, diff: (L.a - tgt) / tgt, gap: L.gap || 0, byArea: true, nLv: cand[0].n }; }
+  }
   const inLot = q => !res.lot || inPoly(q, res.lot.pts);
   // 사각형에 가까운 고리만(교차선이 우연히 만든 비스듬한 조각 제외): 면적 / 둘레 사각형 ≥ 0.8
   const rectish = L => { const xs = L.pts.map(q => q[0]), ys = L.pts.map(q => q[1]); const ba = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) / 1e6; return ba > 0 && L.a / ba >= 0.8; };
@@ -1561,7 +1582,6 @@ export function siteAnalyze(flat, ov, bldgLabels, skip, extra = {}) {
     res.items.push({ name: s, kind: 'reserve', pts: c[0] ? c[0].pts : null, area: c[0] ? c[0].a : null, label: [t.x, t.y], how: c[0] ? '배치도 선' : '경계를 찾지 못함' });
   }
   // 레벨 표기(F.H.·FL·EL·GL·SL): 대지 안팎 모두 모음(동 바닥 레벨·부지 단차 판단용)
-  const LV = /(F\.?\s*H|F\.?\s*L|E\.?\s*L|G\.?\s*L|S\.?\s*L)\s*\.?\s*[:=]?\s*([+\-±]?\s*\d{1,4}(?:[.,]\d+)?)/i;
   res.levels = texts.map(t => { const m = String(t.t).match(LV); if (!m) return null; const v = parseFloat(m[2].replace(/[\s,±]/g, '').replace(',', '.')); if (!isFinite(v)) return null;
     return { k: m[1].replace(/[.\s]/g, '').toUpperCase(), v, t: String(t.t).trim(), x: t.x, y: t.y, inLot: inLot([t.x, t.y]) }; }).filter(Boolean);
   // 주차: 글자만 모음(구획 선은 다음 단계)
