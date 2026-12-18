@@ -1225,15 +1225,35 @@ export function placeOnSite(flat, bldgs, opt = {}) {
   const CELL = 2000, grid = new Map();
   const nSeg = flat.segL.length, S = flat.seg;
   const addCell = (cx, cy, i) => { const k = cx + ',' + cy; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); };
+  // opt.box(찾을 범위, 배치도 좌표): 이 밖의 선은 담지 않음(배치도에 평면 사본이 같이 있으면 선이 수백만 개)
+  const bx = opt.box || null, used = [];
   for (let i = 0; i < nSeg; i++) {
     if (!layerOk[flat.segL[i]]) continue;
     const x0 = S[i * 4], y0 = S[i * 4 + 1], x1 = S[i * 4 + 2], y1 = S[i * 4 + 3];
+    if (bx && (Math.max(x0, x1) < bx.x0 || Math.min(x0, x1) > bx.x1 || Math.max(y0, y1) < bx.y0 || Math.min(y0, y1) > bx.y1)) continue;
     const L = Math.hypot(x1 - x0, y1 - y0); if (L < 300 || L > 400000) continue;
+    if (bx) used.push(i);
     const n = Math.ceil(L / CELL) + 1;
     let pk = '';
     for (let t = 0; t <= n; t++) { const cx = Math.floor((x0 + (x1 - x0) * t / n) / CELL), cy = Math.floor((y0 + (y1 - y0) * t / n) / CELL), k = cx + ',' + cy; if (k !== pk) { addCell(cx, cy, i); pk = k; } }
   }
+  // 범위가 정해졌으면(opt.box) 500mm 판정을 250mm 칸 표로 미리: 2 = 칸 어디서나 선 500mm 안, 0 = 칸 어디서나 밖, 1 = 경계(정확히 계산)
+  const TOL = 500, RC = 250, RH = RC * Math.SQRT1_2;
+  let RW = 0, RH2 = 0, rast = null;
+  if (bx) { RW = Math.ceil((bx.x1 - bx.x0) / RC); RH2 = Math.ceil((bx.y1 - bx.y0) / RC);
+    if (RW > 0 && RH2 > 0 && RW * RH2 <= 3e7) { rast = new Uint8Array(RW * RH2);
+      for (const i of used) { const ax = S[i * 4], ay = S[i * 4 + 1], bx2 = S[i * 4 + 2], by = S[i * 4 + 3], vx = bx2 - ax, vy = by - ay, L2 = vx * vx + vy * vy, m = TOL + RH;
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx2) - m - bx.x0) / RC)), i1 = Math.min(RW - 1, Math.floor((Math.max(ax, bx2) + m - bx.x0) / RC));
+        const j0 = Math.max(0, Math.floor((Math.min(ay, by) - m - bx.y0) / RC)), j1 = Math.min(RH2 - 1, Math.floor((Math.max(ay, by) + m - bx.y0) / RC));
+        for (let jj = j0; jj <= j1; jj++) { const cy = bx.y0 + (jj + .5) * RC; for (let ii = i0; ii <= i1; ii++) { const k = jj * RW + ii; if (rast[k] === 2) continue;
+          const cx = bx.x0 + (ii + .5) * RC, t = Math.max(0, Math.min(1, ((cx - ax) * vx + (cy - ay) * vy) / L2)), ex = ax + vx * t - cx, ey = ay + vy * t - cy, d = Math.sqrt(ex * ex + ey * ey);
+          if (d <= TOL - RH) rast[k] = 2; else if (d <= m) rast[k] = 1; } } } } }
   const near = (x, y, tol) => {
+    if (rast && tol === TOL) { const ii = Math.floor((x - bx.x0) / RC), jj = Math.floor((y - bx.y0) / RC);
+      if (ii >= 0 && jj >= 0 && ii < RW && jj < RH2) { const v = rast[jj * RW + ii]; if (v === 2) return true; if (v === 0) return false; } }
+    return nearX(x, y, tol);
+  };
+  const nearX = (x, y, tol) => {
     const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       const a = grid.get((cx + dx) + ',' + (cy + dy)); if (!a) continue;
@@ -1294,7 +1314,8 @@ export function placeOnSite(flat, bldgs, opt = {}) {
           if (A) { if (A.poly && !inPolyQ([(rx0 + rx1) / 2 + tx, (ry0 + ry1) / 2 + ty], A.poly)) continue; }   // 대지 기준: 동 가운데가 대지 안
           else if (lab.x < rx0 + tx - 5000 || lab.x > rx1 + tx + 5000 || lab.y < ry0 + ty - 5000 || lab.y > ry1 + ty + 5000) continue;
           const k = Math.round(tx / 200) + ',' + Math.round(ty / 200); if (tried.has(k)) continue; tried.add(k);
-          let hit = 0, miss = 0; const lim = rs.length * (1 - (best ? best.score : 0.3) + 0.3);
+          // 더 볼 필요 없는 후보는 일찍 끊음: 이름 기준은 여유 0.3, 대지 기준(가운데 감점 없음)은 회전 비교에 쓰는 0.06보다 조금 넓게
+          let hit = 0, miss = 0; const lim = rs.length * (1 - (best ? best.score : 0.3) + (A ? 0.08 : 0.3));
           for (const p of rs) { if (near(p[0] + tx, p[1] + ty, 500)) hit++; else if (++miss > lim) break; }
           // 이름 글자는 보통 동 가운데 쯤: 가장자리로 갈수록 감점
           const cen = A ? 0 : Math.max(Math.abs(lab.x - (rx0 + rx1) / 2 - tx) / ((rx1 - rx0) / 2 || 1), Math.abs(lab.y - (ry0 + ry1) / 2 - ty) / ((ry1 - ry0) / 2 || 1));

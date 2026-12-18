@@ -117,7 +117,10 @@ self.onmessage = async ev => {
         say('대지 안에서 건물 위치 찾는 중');
         const L = sa.lot.pts, xs = L.map(q => q[0]), ys = L.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
         const R0 = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + 5000;
-        try { const r1 = C.placeOnSite(sf, [{ ...m.bldgs[0], anchor: { x: cx, y: cy, R: R0, poly: L } }], { skipLayer: /$^/ })[0]; res[0] = { ...r1, label: r1.ok ? r1.label : null }; } catch (e) { }
+        // 동 가운데는 대지 안에 있으므로, 대지 범위에서 동 크기만큼 넓힌 곳의 선만 봄
+        const bp = m.bldgs[0].polys.flat(), bw = bp.length ? Math.hypot(Math.max(...bp.map(q => q[0])) - Math.min(...bp.map(q => q[0])), Math.max(...bp.map(q => q[1])) - Math.min(...bp.map(q => q[1]))) : 0, pad = bw + 5000;
+        const box = { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
+        try { const r1 = C.placeOnSite(sf, [{ ...m.bldgs[0], anchor: { x: cx, y: cy, R: R0, poly: L } }], { skipLayer: /$^/, box })[0]; res[0] = { ...r1, label: r1.ok ? r1.label : null }; } catch (e) { }
       }
       const R = P => P ? P.map(q => [Math.round(q[0]), Math.round(q[1])]) : null;
       if (sa && !sa.err) { if (sa.lot) sa.lot.pts = R(sa.lot.pts); sa.items.forEach(it => it.pts = R(it.pts)); sa.bldgFp.forEach(b => b.pts = R(b.pts)); (sa.bridges || []).forEach(b => b.pts = R(b.pts)); }
