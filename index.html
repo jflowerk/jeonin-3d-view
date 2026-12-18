@@ -1298,9 +1298,12 @@ function renderChk() {
     const bad = pl.filter(x => !x.ok), off = pl.filter(x => x.d != null && Math.abs(x.d) > 0.08);
     items.push([bad.length ? 'bad' : off.length ? 'warn' : 'ok', '동 위치·1층 외곽', pl.map(x => `${x.b.name} ${x.ok ? (x.b.place.how || '') : '배치도 위치 못 찾음'} · 1층 ${f0(x.a)}㎡${x.t ? ` (개요 ${f0(x.t)}㎡, ${(x.d * 100).toFixed(0)}%)` : ''}`).join(' / ')]);
     const fl = S.bldgs.map(b => { const o = ovB(b.name), want = o ? Object.keys(o.floors).filter(k => /^\d+F$/.test(k)).sort((p, q) => parseInt(p) - parseInt(q)) : null, have = aboveRows(b).map(r => r.name.replace(/층$/, 'F'));
-      const miss = want ? want.filter(k => !have.includes(k)) : []; return { b, want, have, miss, o }; });
+      const miss = want ? want.filter(k => !have.includes(k)) : [];
+      // 개요에 옥탑(PH) 면적이 있는데 옥탑 줄이 없으면 표시(높이·지붕에 빠져 있음)
+      const B = S.bldgs.indexOf(b) === S.bi ? S : b, ph = o && o.floors && o.floors.PH > 0 && !(B.rows || []).some(r => /옥탑|PH/i.test(r.name)) ? o.floors.PH : null;
+      return { b, want, have, miss, o, ph }; });
     const voids = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b; return (B.rows || []).filter((r, i, A) => B.plans && B.plans.get(r.plan) && B.plans.get(r.plan).void && A.findIndex(q => q.plan === r.plan) === i).map(r => `${b.name} ${r.name.replace('F', '층')}`); }).flat();
-    items.push([fl.some(x => x.miss.length) ? 'warn' : fl.every(x => x.want) ? 'ok' : 'warn', '동별 층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''), fl.map(x => `${x.b.name} ${x.have.length}개 층` + (x.want ? (x.miss.length ? ` · 개요에 있는 ${x.miss.map(k => k.replace('F', '층') + '(' + f0(x.o.floors[k]) + '㎡)').join(', ')} 평면을 못 찾음` : ' ✓') : ' · 개요에 없음')).join(' / ') + (fl.some(x => x.miss.length) ? ' → 동을 눌러 평면 카드에서 [층으로 추가]' : '')]);
+    items.push([fl.some(x => x.miss.length || x.ph) ? 'warn' : fl.every(x => x.want) ? 'ok' : 'warn', '동별 층수' + (voids.length ? ` · 상부 오픈: ${voids.join(', ')}` : ''), fl.map(x => `${x.b.name} ${x.have.length}개 층` + (x.want ? (x.miss.length ? ` · 개요에 있는 ${x.miss.map(k => k.replace('F', '층') + '(' + f0(x.o.floors[k]) + '㎡)').join(', ')} 평면을 못 찾음` : ' ✓') : ' · 개요에 없음') + (x.ph ? ` · 개요 옥탑 ${f0(x.ph)}㎡ 평면 없음(높이·지붕에 빠짐)` : '')).join(' / ') + (fl.some(x => x.miss.length) ? ' → 동을 눌러 평면 카드에서 [층으로 추가]' : '')]);
     const tops = S.bldgs.map(b => { const B = S.bldgs.indexOf(b) === S.bi ? S : b, f = B.plans && B.plans.size ? floorsB(B) : []; const top = f.length ? (f[f.length - 1].z + f[f.length - 1].h) / 1000 : 0; return { b, top }; });
     const mx = Math.max(...tops.map(t => t.top)), nmax = Math.max(...S.bldgs.map(b => aboveRows(b).length));
     const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
