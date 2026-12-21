@@ -311,6 +311,25 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
     const ar = Math.abs(area(p));
     if (ar > 2e4 && ar < 4e6) cols.push(simplifyRing(p));
   }
+  // 한 면이 빠진 기둥(ㄷ: 선 3개, 네 번째 면은 벽에 붙거나 안 그림·DEFPOINTS). 두 다리 간격이 tmax를 넘으면(큰 기둥) 짝짓기로 못 잡으므로 사각으로 닫아 기둥으로
+  if (opt.openCols !== false) {
+    const q = v => Math.round(v / 5), K = (x, y) => q(x) + ',' + q(y), ends = new Map(), sh = [];
+    L.forEach((l, i) => { const len = Math.hypot(l[2]-l[0], l[3]-l[1]); if (len < 150 || len > 1500) return; sh.push(i); for (const k of [K(l[0], l[1]), K(l[2], l[3])]) (ends.get(k) || ends.set(k, []).get(k)).push(i); });
+    const deg = k => (ends.get(k) || []).length;
+    const inQ = (p, Q) => { let s = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const [xi, yi] = Q[i], [xj, yj] = Q[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) s = !s; } return s; };
+    const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]], done = new Set();
+    for (const i of sh) {
+      const l = L[i], a = [l[0], l[1]], c = [l[2], l[3]], ka = K(...a), kc = K(...c); if (deg(ka) !== 2 || deg(kc) !== 2) continue;
+      const leg = (k, p) => { const j = ends.get(k).find(j => j !== i), m = L[j]; return K(m[0], m[1]) === k ? [m[2], m[3]] : [m[0], m[1]]; };
+      const f1 = leg(ka), f2 = leg(kc); if (deg(K(...f1)) !== 1 || deg(K(...f2)) !== 1) continue;
+      const v = [c[0]-a[0], c[1]-a[1]], w1 = [f1[0]-a[0], f1[1]-a[1]], w2 = [f2[0]-c[0], f2[1]-c[1]], lv = Math.hypot(...v), l1 = Math.hypot(...w1), l2 = Math.hypot(...w2);
+      if (Math.abs(v[0]*w1[0] + v[1]*w1[1]) > 0.05 * lv * l1 || Math.abs(l1 - l2) > 0.05 * Math.max(l1, l2) || w1[0]*w2[0] + w1[1]*w2[1] <= 0) continue; // 직각·같은 길이·같은 쪽
+      const Q = [a, c, f2, f1], ar = lv * l1; if (ar < 2e4 || ar > 4e6) continue;
+      const m = [(a[0]+c[0]+f1[0]+f2[0])/4, (a[1]+c[1]+f1[1]+f2[1])/4], dk = K(...m); if (done.has(dk)) continue; done.add(dk);
+      if (rects.some(r => inQ(m, q4(r))) || cols.some(p => inQ(m, p))) continue;
+      cols.push(Q);
+    }
+  }
   return { rects, cols, extra: extra.filter((_, i) => !seen.has(exKey[i])) };
 }
 
