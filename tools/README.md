@@ -38,3 +38,18 @@ node tools/regress.mjs "D:/도면/현장A"
 - `<이름>-B2.png` 등: 지하층마다 그 층 바닥 위 1.2m에서 수평으로 잘라 위에서 본 그림. 잘린 구조벽(빨강) 바깥선과 바닥판(파랑)이 맞는지 봅니다.
 
 비교 항목은 체크리스트(✓·⚠·✕와 근거 문장), 동별 층 구성(이름·평면·바닥 높이·층고), 층별 바닥 면적(0.5㎡ 넘게 바뀐 층), 지붕(층별 면적), 배치(맞춤 여부·방법·점수), 파일 역할, 페이지 오류, 걸린 시간입니다.
+
+# IFC를 Pascal 편집기에서 열기 (tools/ifc2pascal.mjs)
+
+사이트에서 받은 `.ifc`를 [Pascal 편집기](https://github.com/pascalorg/editor)(MIT)가 읽는 장면 JSON으로 바꿉니다. 변환은 PC 안에서만 하고 도면 자료를 밖으로 보내지 않습니다.
+(Pascal 웹 서비스의 IFC 가져오기는 로그인이 필요하고, 올린 파일을 서버에 남깁니다.)
+
+1. 처음 한 번: 이 폴더에서 `npm install` (변환기 `@pascal-app/ifc-converter`, `web-ifc`, `esbuild`가 함께 깔림)
+2. 변환: `node tools/ifc2pascal.mjs "받은파일.ifc"` → 같은 폴더에 `받은파일.pascal.json`
+3. 편집기 실행: `npx @pascal-app/cli editor` (Node 22.13 이상. Pascal은 macOS에서만 확인했다고 밝힘)
+4. 편집기에서 새 프로젝트 → Settings → Save and load → **Load build** → json 고르기 → Ready to import 확인 → **Replace current scene**
+
+알아 둘 것
+- 구조벽·내벽은 대부분 Pascal 벽으로 들어오고, 얇고 짧은 조각은 '모양만 가져온 것(편집 불가)'으로 들어옵니다.
+- Pascal은 층고를 다음 층 바닥과의 차로 정해서 맨 위층(옥탑 등)은 2.5m로 표시됩니다. 그 층에 들어온 모양(메시)은 IFC 높이(옥탑 추정 3.5m) 그대로입니다.
+- 큰 현장(벽 수만 개)은 변환에 몇 분 걸립니다.

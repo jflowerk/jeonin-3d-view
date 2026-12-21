@@ -2,7 +2,15 @@
   "name": "jeonin-3d-view-tools",
   "private": true,
   "type": "module",
-  "description": "회귀 시험 도구(도면은 각자 PC에서만 씀)",
-  "scripts": { "regress": "node regress.mjs" },
-  "devDependencies": { "playwright": "^1.48.0" }
+  "description": "회귀 시험·IFC→Pascal 변환 도구(도면은 각자 PC에서만 씀)",
+  "scripts": {
+    "regress": "node regress.mjs",
+    "ifc2pascal": "node ifc2pascal.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.48.0",
+    "@pascal-app/ifc-converter": "1.1.6",
+    "web-ifc": "0.0.81",
+    "esbuild": "^0.25.0"
+  }
 }
