@@ -254,7 +254,7 @@ worker.onerror = e => { S.reading = false; status('도면 읽기 오류: ' + (e.
 worker.onmessage = ev => {
   const m = ev.data; S.lastMsg = Date.now(); if (m.type === 'built' || m.type === 'error' || m.type === 'clusters') S.reading = false;
   if (m.type === 'progress') { status(m.msg, true); const k = /^벽·슬래브/.test(m.msg) ? 'walls' : /^면적표/.test(m.msg) ? 'area' : /층별 평면|블록을 풀어/.test(m.msg) ? 'plan' : null; if (k && S.prog && S.prog[k] !== 'done') progSet(k, 'run', (m.msg.match(/\d+\/\d+/) || [''])[0]); }
-  else if (m.type === 'error') { status('오류: ' + m.msg); S.busy = false; if (S.prog) for (const [k] of PROG) if (S.prog[k] === 'run') progSet(k, 'fail', m.msg); }
+  else if (m.type === 'error') { status('오류: ' + m.msg); S.busy = false; const areaRun = S.prog && S.prog.area === 'run'; if (S.prog) for (const [k] of PROG) if (S.prog[k] === 'run') progSet(k, 'fail', m.msg); if (areaRun && S.setArea && !S.areaDone) { S.areaDone = true; singleSite(); } }
   else if (m.type === 'opened') onOpened(m);
   else if (m.type === 'layers') onLayers(m);
   else if (m.type === 'clusters') onClusters(m);
@@ -328,11 +328,13 @@ function sendArea() {
 const AREA_NAME = { R: '세대(전용)', H: '공용(복도·홀)', C: '코어(계단·EV)', F: '기계·전기실', P: '주차장', G: '부대시설' };
 const floorKeyOf = g => g.lo === 99 ? '옥탑' : g.lo < 0 ? 'B' + (-g.lo) : g.lo + 'F';
 function onArea(m) {
-  if (!m.groups.length) { status('면적표: ' + (m.msg || '구획을 찾지 못했습니다')); progSet('area', 'fail', m.msg || '구획 없음'); return; }
+  S.areaDone = true;
+  if (!m.groups.length) { status('면적표: ' + (m.msg || '구획을 찾지 못했습니다')); progSet('area', 'fail', m.msg || '구획 없음'); singleSite(); return; }
   S.area = { name: m.name, groups: m.groups };
   rowsFromArea(); renderRows(); updateScene(true); showArea();
   progSet('area', 'done', `층 묶음 ${m.groups.length}개`);
   status(`면적표에서 ${m.groups.length}개 층 묶음 · 구획 ${m.groups.reduce((s, g) => s + g.pieces.length, 0)}개를 읽어 층 구성을 맞췄습니다`);
+  singleSite();
 }
 function showArea() {
   const el = $('areaInfo'); if (!S.area) { el.hidden = true; return; }
@@ -505,6 +507,7 @@ function onBuilt(m) {
     } else if (S.reloadOne) { S.reloadOne = false; }
   }
   progSet('walls', 'done', `평면 ${m.plans.length}개`);
+  S.planReady = true;
   if (S.areaFile) sendArea();
   $('s3').hidden = false; $('s4').hidden = window.parent === window; $('expBar').hidden = false; $('vbar').hidden = false; $('secbar').hidden = false; $('empty').hidden = true; $('vstat').hidden = false;
   renderCards(); renderRows(); updateScene(true);
@@ -521,6 +524,8 @@ function ground1() {
 }
 function singleSite() {
   if (S.multi || !S.siteFile || S.siteSent || !S.plans.size || S.ovBusy) return;
+  // 면적표가 있으면 층 이름(1층)이 정해진 뒤에 보냄: 먼저 보내면 평면 번호 순서상 지하 평면이 1층 외곽으로 뽑힐 수 있음(실행마다 결과가 달라지던 원인)
+  if (S.setArea && !S.areaDone) return;
   S.siteSent = true; const f = S.siteFile;
   const mains = S.ov ? (S.ov.bldgs || []).filter(b => b.kind === 'main') : [];
   const name = mains.length === 1 ? mains[0].name : (S.name || '평면');
@@ -1024,7 +1029,7 @@ window.__exportState = (full) => {
     plans: slimPlans(S.plans), levels: S.levels, rows: S.rows, area: slimArea(S.area), baseEL: +$('baseEL').value, slabT: +$('slabT').value };
   if (S.multi && S.bldgs.length > 1) { saveCur(); Object.assign(st, { bi: S.bi, SO: S.SO, bldgs: S.bldgs.map(b => ({ name: b.name, place: b.place, ref: b.ref, rows: b.rows, plans: b.plans ? slimPlans(b.plans) : [], area: slimArea(b.area),
     ...(full ? { placeHow: b.placeHow, fpLocal: b.fpLocal, fpHow: b.fpHow, baseEL: b.baseEL, baseHow: b.baseHow, zOff: b.zOff, hNote: b.hNote, hSet: b.hSet, hidden: b.hidden, file: b.file ? b.file.name : undefined } : {}) })) }); }
-  if (full) Object.assign(st, { full: true, ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, context: S.context || null,
+  if (full) Object.assign(st, { full: true, ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, comUser: S.comUser ?? null, context: S.context || null,
     ctx: S.ctx || null, locAddr: S.locAddr || '', roofNote: S.roofNote || '', setRoles: S.setRoles || null, siteFileName: S.siteFile ? S.siteFile.name : (S.siteFileName || '') });
   return st;
 };
@@ -1034,7 +1039,7 @@ window.__loadState = async (st, label) => {
   if (st.full) {
     Object.assign(S, { ctx: st.ctx || null, locAddr: st.locAddr || '', ov: st.ov || null, sa: st.sa || null, north: st.north || null, siteLv: st.siteLv || null, siteBd: st.siteBd || null, context: st.context || null,
       roofNote: st.roofNote || '', setRoles: st.setRoles || null, siteFileName: st.siteFileName || '', ovFile: null, siteFile: null, multiLoading: false });
-    if (st.comH != null) $('comH').value = st.comH;
+    if (st.comH != null) $('comH').value = st.comH; S.comUser = st.comUser ?? null;
     if (S.multi && st.bldgs) st.bldgs.forEach((b, i) => { const t = S.bldgs[i]; if (!t) return; for (const k of ['placeHow', 'fpLocal', 'fpHow', 'baseEL', 'baseHow', 'zOff', 'hNote', 'hSet', 'hidden']) if (b[k] !== undefined) t[k] = b[k]; t.file = null; t.fileName = b.file || ''; });
   }
   S.saved = label || st.name || '';
@@ -1203,8 +1208,9 @@ function applyOvHeights(force) {
   if (!S.multi) return; saveCur();
   const h = Math.max(2, +$('comH').value || S.typH);
   for (const b of S.bldgs) { const rows = aboveRows(b); if (!rows.length || (b.hSet && !force)) continue; rows.forEach(r => { r.h = h; }); b.hNote = `공통 층고 ${h}m (가정 · 단면도 없음)`; b.hSet = true; }
+  if (force) S.comUser = h;   // 사용자가 입력 칸·체크리스트 버튼으로 정한 값(도면 근거 아님)
   if (S.bi >= 0) S.rows = S.bldgs[S.bi].rows;
-  renderRows(); updateScene(); renderBld();
+  renderRows(); updateScene(); renderBld(); renderChk();
 }
 $('comH').onchange = () => applyOvHeights(true);
 // 연결통로 높이(단면도 없음 → 추정): 두 동이 모두 2층 이상이면 2층 레벨, 아니면 1층 레벨
@@ -1349,7 +1355,11 @@ function renderChk() {
     const mx = Math.max(...tops.map(t => t.top)), nmax = Math.max(...S.bldgs.map(b => aboveRows(b).length));
     const sug = S.ov && S.ov.height && nmax ? Math.round(S.ov.height / nmax * 10) / 10 : null;
     // 층고 근거(단면도·입면도·평면 레벨)가 없으면 가정값이므로 실패(✕)가 아니라 추정(⚠). 공통 층고는 현장 자료가 말할 때만 쓰므로 자동으로 넣지 않고 제안만
-    items.push(['warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '') + ' · 층고 근거(단면도·입면도 레벨) 없음 → 모두 가정값으로 추정' + (sug && Math.abs(mx - S.ov.height) >= 0.5 ? ` · 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정, 층 구성 표에서 입력)` : '')]);
+    const allUser = S.comUser != null && S.bldgs.every(b => aboveRows(S.bldgs.indexOf(b) === S.bi ? S : b).every(r => Math.abs(r.h - S.comUser) < 0.005)), fit = S.ov && S.ov.height && Math.abs(mx - S.ov.height) < 0.5;
+    items.push(['warn', '높이', tops.map(t => `${t.b.name} ${t.top.toFixed(1)}m`).join(' · ') + (S.ov && S.ov.height ? ` / 개요 최고높이 ${S.ov.height}m` : '')
+      + (allUser ? ` · 공통 층고 ${S.comUser}m 적용(사용자 선택 · 도면 근거 아님)${fit ? ' · 개요 최고높이와 맞음' : ''}` : ' · 층고 근거(단면도·입면도 레벨) 없음 → 모두 가정값으로 추정')
+      + (sug && !fit ? ` · 공통 층고를 ${sug}m로 하면 최고높이와 맞음(옥탑·파라펫 제외 가정)` : ''),
+      sug && !fit ? { label: `공통 층고 ${sug}m 적용`, act: 'comH', v: sug } : null]);
   }
   else if (!S.multi && S.plans.size && S.rows.length) items.push(...singleChk());
   { const F = facadeStats(); if (F.length) { const anyBlank = F.some(f => f.blank > 15), anyEv = F.some(f => f.ev);
@@ -1363,8 +1373,10 @@ function renderChk() {
   // 통과(✓)한 항목은 근거를 접어 두고(눌러서 펼침), 확인이 필요한 항목(⚠·✕·○)만 근거를 펼쳐 보임
   const open = new Set([...$('chkList').querySelectorAll('details[open]')].map(x => x.dataset.k));
   S.chk = items.map(([st, t, d]) => ({ st, t, d }));
-  $('chkList').innerHTML = items.map(([st, t, d], i) => { const head = `${I[st]} <b>${i + 1}. ${esc(t)}</b>`, body = `<div class="hint" style="margin-left:18px">${esc(d)}</div>`;
+  $('chkList').innerHTML = items.map(([st, t, d, a], i) => { const head = `${I[st]} <b>${i + 1}. ${esc(t)}</b>`, body = `<div class="hint" style="margin-left:18px">${esc(d)}</div>` + (a ? `<div style="margin:4px 0 2px 18px"><button class="chkAct" data-act="${esc(a.act)}" data-v="${esc(String(a.v))}" style="min-height:28px;padding:2px 10px;font-size:12px">${esc(a.label)}</button></div>` : '');
     return `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${st === 'ok' ? `<details data-k="${esc(t)}"${open.has(t) ? ' open' : ''}><summary style="cursor:pointer;color:inherit">${head}</summary>${body}</details>` : head + body}</li>`; }).join('');
+  // 체크리스트 버튼: 제안값을 사용자가 골라 적용(자동으로 넣지 않음)
+  $('chkList').querySelectorAll('.chkAct').forEach(b => b.onclick = () => { if (b.dataset.act === 'comH') { $('comH').value = b.dataset.v; applyOvHeights(true); } });
 }
 
 // ── 위치·주변: 대지위치 + 배치도 대지 경계 → 주변 건물·필지(도면 좌표). jeonin-site 커넥터로 부른다(분석은 만들지 않음)
@@ -1607,14 +1619,14 @@ function runSet() {
   const plans = S.set.filter(x => x.role === 'plan').map(x => x.f);
   // 1단계: 설계개요(규모 기준값)를 먼저 읽어 둠 — 이후 단계는 이 숫자와 대조
   S.ctx = null; S.locAddr = ''; $('locAddr').value = ''; S.ov = null; S.sa = null; S.north = null; S.ovFile = get('ov') || null; S.setRoles = S.set.map(x => ({ n: x.f.name, r: x.role }));
-  S.lvSrc = ''; readDocs(S.set.filter(x => x.role === 'elev' || x.role === 'fin'));
+  S.lvSrc = ''; S.comUser = null; readDocs(S.set.filter(x => x.role === 'elev' || x.role === 'fin'));
   if (plans.length > 1) { S.place1 = null; S.siteBusy = false; S.ovBusy = !!S.ovFile; resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
   S.multi = false; S.bldgs = []; S.bi = -1; renderBld();
   resetWorker();
   S.siteFile = get('site') || null; S.siteSent = false; S.siteBusy = !!S.siteFile; S.siteLv = null; S.place1 = null; S.ovBusy = !!S.ovFile;
   if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf]));
-  S.areaFile = null; S.levels = []; S.secLv = null; S.setLevel = !!level; S.setArea = !!area;
-  if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; });
+  S.areaFile = null; S.levels = []; S.secLv = null; S.setLevel = !!level; S.setArea = !!area; S.areaDone = false; S.planReady = false;
+  if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; if (S.planReady && !S.area) sendArea(); });
   else $('fAreaTxt').textContent = '+ 면적표 (선택)';
   $('fLevelTxt').textContent = level ? '단면도: ' + level.name : '+ 단면도 (선택)';
   openFile(plan, 'plan');
