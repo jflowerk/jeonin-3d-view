@@ -961,10 +961,10 @@ const getDl = async () => { if (dl) return dl; try { const cl = window.claude ||
 getDl();
 function makeFiles() {
   const fl = floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
-  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts }));
+  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(S.plans.get(r.f.planId) || {}).est }));
   const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
   const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
-  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n`;
+  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
   return { rb, dae, readme, title };
 }
 $('dlZip').onclick = async () => {

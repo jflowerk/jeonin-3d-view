@@ -789,35 +789,42 @@ export function buildRuby(floors, plans, slabT, origin, title, roofs = []) {
   const ox = origin[0], oy = origin[1];
   const r = v => Math.round(v);
   const defs = new Map();
+  const isEst = id => !!(plans.get(id) || {}).est;
   for (const f of floors) { const k = f.planId + '_' + Math.round(f.h); if (!defs.has(k)) defs.set(k, { planId: f.planId, h: f.h }); }
+  const anyEst = floors.some(f => isEst(f.planId)) || roofs.some(rf => rf.est);
   let s = `# encoding: UTF-8\n# ${title} — 도면→3D 매스 시제품이 만든 스크립트\n# 사용법: 스케치업 [창] > [Ruby 콘솔]에서  load 'C:/경로/이파일.rb'  입력\n`;
   s += `module DwgMass\n  def self.box(ents, pts, z0, h, tag)\n    g = ents.add_group\n    f = g.entities.add_face(pts.map { |p| Geom::Point3d.new(p[0].mm, p[1].mm, z0.mm) })\n    if f.nil? then g.erase!; return end\n    f.reverse! if f.normal.z < 0\n    f.pushpull(h.mm)\n    g.layer = tag\n  rescue => e\n    g.erase! if g && g.valid?\n  end\n\n  def self.run\n    m = Sketchup.active_model\n    m.start_operation('도면 3D 매스', true)\n    tw = m.layers['매스_벽'] || m.layers.add('매스_벽')\n    ts = m.layers['매스_슬래브'] || m.layers.add('매스_슬래브')\n    root = m.active_entities.add_group\n    root.name = ${JSON.stringify(title)}\n    defs = {}\n`;
+  // 추정 매스(도면 근거 없이 개요 면적 등으로 만든 것): '추정 매스' 태그 + 반투명 주황 재질 + 따로 묶은 그룹
+  if (anyEst) s += `    te = m.layers['추정 매스'] || m.layers.add('추정 매스')\n    me = m.materials['추정 매스'] || m.materials.add('추정 매스')\n    me.color = Sketchup::Color.new(242, 182, 109)\n    me.alpha = 0.5\n    eg = root.entities.add_group\n    eg.name = '추정 매스(도면 근거 없음)'\n    eg.layer = te\n`;
   for (const [k, d] of defs) {
     const p = plans.get(d.planId); const dx = p.shift.dx - ox, dy = p.shift.dy - oy;
     const W = p.walls.rects.concat((p.wallsX && p.wallsX.rects) || []).map(q => `[[${r(q[0]+dx)},${r(q[1]+dy)}],[${r(q[2]+dx)},${r(q[3]+dy)}],[${r(q[4]+dx)},${r(q[5]+dy)}],[${r(q[6]+dx)},${r(q[7]+dy)}]]`)
       .concat(p.walls.cols.map(c => '[' + c.map(q => `[${r(q[0]+dx)},${r(q[1]+dy)}]`).join(',') + ']'));
     const SL = p.slabs.map(f => '[' + f.map(q => `[${r(q[0]+dx)},${r(q[1]+dy)}]`).join(',') + ']');
     s += `    d = m.definitions.add(${JSON.stringify(d.planId + ' 층고' + (d.h/1000).toFixed(2) + 'm')})\n`;
-    s += `    [${W.join(',\n     ')}].each { |p| box(d.entities, p, ${r(slabT)}, ${r(d.h - slabT)}, tw) }\n`;
-    s += `    [${SL.join(',\n     ')}].each { |p| box(d.entities, p, 0, ${r(slabT)}, ts) }\n`;
+    const e = isEst(d.planId);
+    s += `    [${W.join(',\n     ')}].each { |p| box(d.entities, p, ${r(slabT)}, ${r(d.h - slabT)}, ${e ? 'te' : 'tw'}) }\n`;
+    s += `    [${SL.join(',\n     ')}].each { |p| box(d.entities, p, 0, ${r(slabT)}, ${e ? 'te' : 'ts'}) }\n`;
     s += `    defs[${JSON.stringify(k)}] = d\n`;
   }
   for (const f of floors) {
     const k = f.planId + '_' + Math.round(f.h);
-    s += `    i = root.entities.add_instance(defs[${JSON.stringify(k)}], Geom::Transformation.new(Geom::Point3d.new(0, 0, ${r(f.z)}.mm))); i.name = ${JSON.stringify(f.name)}\n`;
+    const e = isEst(f.planId);
+    s += `    i = ${e ? 'eg' : 'root'}.entities.add_instance(defs[${JSON.stringify(k)}], Geom::Transformation.new(Geom::Point3d.new(0, 0, ${r(f.z)}.mm))); i.name = ${JSON.stringify(f.name + (e ? '(추정)' : ''))}${e ? '; i.layer = te; i.material = me' : ''}\n`;
   }
   for (const rf of roofs) {
-    s += `    rg = root.entities.add_group; rg.name = ${JSON.stringify((rf.kind || '지붕') + ' ' + rf.name)}\n`;
-    s += `    [${rf.parts.map(P => '[' + P.map(q => `[${r(q[0])},${r(q[1])}]`).join(',') + ']').join(',\n     ')}].each { |p| box(rg.entities, p, ${r(rf.z)}, ${r(rf.t)}, ts) }\n`;
+    s += `    rg = ${rf.est ? 'eg' : 'root'}.entities.add_group; rg.name = ${JSON.stringify((rf.kind || '지붕') + ' ' + rf.name + (rf.est ? '(추정)' : ''))}${rf.est ? '; rg.layer = te; rg.material = me' : ''}\n`;
+    s += `    [${rf.parts.map(P => '[' + P.map(q => `[${r(q[0])},${r(q[1])}]`).join(',') + ']').join(',\n     ')}].each { |p| box(rg.entities, p, ${r(rf.z)}, ${r(rf.t)}, ${rf.est ? 'te' : 'ts'}) }\n`;
   }
-  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층${roofs.length ? ` · 지붕·슬래브 ${roofs.length}곳` : ''}'\n  end\nend\nDwgMass.run\n`;
+  s += `    m.commit_operation\n    puts '완료: ${floors.length}개 층${roofs.length ? ` · 지붕·슬래브 ${roofs.length}곳` : ''}${anyEst ? ' · 추정 매스는 [추정 매스] 태그' : ''}'\n  end\nend\nDwgMass.run\n`;
   return s;
 }
 
 export function buildDae(floors, plans, slabT, origin, title, roofs = []) {
   const ox = origin[0], oy = origin[1];
   const defs = new Map();
-  for (const f of floors) { const k = f.planId + '_' + Math.round(f.h); if (!defs.has(k)) defs.set(k, { planId: f.planId, h: f.h, id: 'g' + defs.size }); }
+  const isEst = id => !!(plans.get(id) || {}).est;
+  for (const f of floors) { const k = f.planId + '_' + Math.round(f.h); if (!defs.has(k)) defs.set(k, { planId: f.planId, h: f.h, id: 'g' + defs.size, est: isEst(f.planId) }); }
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let geo = '', nodes = '';
   const partG = (gid, gname, arr, mat) => {
@@ -830,32 +837,40 @@ export function buildDae(floors, plans, slabT, origin, title, roofs = []) {
     const p = plans.get(d.planId);
     const mesh = planMesh({ ...p, shift: { dx: p.shift.dx - ox, dy: p.shift.dy - oy } }, d.h, slabT);
     const part = (arr, mat, suf) => partG(d.id + suf, d.planId + suf, arr, mat);
-    geo += part(mesh.walls, 'mWall', 'w') + part(mesh.slabs, 'mSlab', 's');
+    geo += part(mesh.walls, d.est ? 'mEst' : 'mWall', 'w') + part(mesh.slabs, d.est ? 'mEst' : 'mSlab', 's');
     d.hasW = mesh.walls.length > 0; d.hasS = mesh.slabs.length > 0;
   }
   let lib = '';
+  const ig = (url, sym) => `<instance_geometry url="#${url}"><bind_material><technique_common><instance_material symbol="${sym}" target="#${sym === 'mEst' ? 'matEst' : sym === 'mWall' ? 'matWall' : 'matSlab'}"/></technique_common></bind_material></instance_geometry>`;
   for (const [k, d] of defs) {
     lib += `<node id="n${d.id}" name="${esc(d.planId + ' 층고' + (d.h/1000).toFixed(2))}">` +
-      (d.hasW ? `<instance_geometry url="#${d.id}w"><bind_material><technique_common><instance_material symbol="mWall" target="#matWall"/></technique_common></bind_material></instance_geometry>` : '') +
-      (d.hasS ? `<instance_geometry url="#${d.id}s"><bind_material><technique_common><instance_material symbol="mSlab" target="#matSlab"/></technique_common></bind_material></instance_geometry>` : '') + `</node>\n`;
+      (d.hasW ? ig(d.id + 'w', d.est ? 'mEst' : 'mWall') : '') +
+      (d.hasS ? ig(d.id + 's', d.est ? 'mEst' : 'mSlab') : '') + `</node>\n`;
   }
+  // 추정 매스(도면 근거 없음)는 '추정 매스' 노드 아래로 따로 묶음
+  let estN = '';
   floors.forEach((f, i) => {
     const d = defs.get(f.planId + '_' + Math.round(f.h));
-    nodes += `<node id="f${i}" name="${esc(f.name)}"><translate>0 0 ${Math.round(f.z)}</translate><instance_node url="#n${d.id}"/></node>\n`;
+    const n = `<node id="f${i}" name="${esc(f.name + (d.est ? '(추정)' : ''))}"><translate>0 0 ${Math.round(f.z)}</translate><instance_node url="#n${d.id}"/></node>\n`;
+    if (d.est) estN += n; else nodes += n;
   });
   // 지상층 천장은 '지붕', 지하층 천장(위에 다른 층이 없는 지하 바닥 부분)은 '슬래브'
   for (const [id, nm] of [['roof', '지붕'], ['bslab', '슬래브']]) {
-    const arr = []; for (const rf of roofs) if ((rf.kind || '지붕') === nm) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
+    const arr = []; for (const rf of roofs) if (!rf.est && (rf.kind || '지붕') === nm) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
     if (!arr.length) continue;
     geo += partG(id, nm, arr, 'mSlab');
-    nodes += `<node id="${id}" name="${nm}"><instance_geometry url="#${id}"><bind_material><technique_common><instance_material symbol="mSlab" target="#matSlab"/></technique_common></bind_material></instance_geometry></node>\n`;
+    nodes += `<node id="${id}" name="${nm}">${ig(id, 'mSlab')}</node>\n`;
   }
+  { const arr = []; for (const rf of roofs) if (rf.est) arr.push(...prismMesh(rf.parts, rf.z, rf.z + rf.t));
+    if (arr.length) { geo += partG('eroof', '지붕(추정)', arr, 'mEst'); estN += `<node id="eroof" name="지붕(추정)">${ig('eroof', 'mEst')}</node>\n`; } }
+  if (estN) nodes += `<node id="est" name="추정 매스(도면 근거 없음)">\n${estN}</node>\n`;
+  const hasEst = !!estN;
   const eff = (id, rgb) => `<effect id="${id}-fx"><profile_COMMON><technique sid="c"><lambert><diffuse><color>${rgb} 1</color></diffuse></lambert></technique></profile_COMMON></effect>`;
   return `<?xml version="1.0" encoding="utf-8"?>
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
 <asset><contributor><authoring_tool>도면→3D 매스 시제품</authoring_tool></contributor><unit meter="0.001" name="millimeter"/><up_axis>Z_UP</up_axis></asset>
-<library_effects>${eff('matWall', '0.82 0.80 0.76')}${eff('matSlab', '0.62 0.66 0.72')}</library_effects>
-<library_materials><material id="matWall" name="매스_벽"><instance_effect url="#matWall-fx"/></material><material id="matSlab" name="매스_슬래브"><instance_effect url="#matSlab-fx"/></material></library_materials>
+<library_effects>${eff('matWall', '0.82 0.80 0.76')}${eff('matSlab', '0.62 0.66 0.72')}${hasEst ? eff('matEst', '0.95 0.71 0.43') : ''}</library_effects>
+<library_materials><material id="matWall" name="매스_벽"><instance_effect url="#matWall-fx"/></material><material id="matSlab" name="매스_슬래브"><instance_effect url="#matSlab-fx"/></material>${hasEst ? '<material id="matEst" name="추정_매스"><instance_effect url="#matEst-fx"/></material>' : ''}</library_materials>
 <library_geometries>
 ${geo}</library_geometries>
 <library_nodes>
