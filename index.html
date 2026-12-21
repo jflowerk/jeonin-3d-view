@@ -31,6 +31,7 @@ header .sub{opacity:.8;font-size:13px}
 #aiList .aiI{padding-left:14px}#aiList .aiI span:nth-child(2){flex:1}#aiList .m{width:14px}#aiList .ok{color:#1d7a3e}#aiList .no{color:#b42318}#aiList .c{font-size:11px;padding:0 6px;border-radius:9px;background:var(--zone)}#aiList .c높음{background:#fde2d4}
 #aiPanel .ft{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:11px}
 dialog#aiView{max-width:1360px;width:calc(100% - 32px)}#aiView .two{display:flex;gap:10px;margin-top:10px}#aiView figure{margin:0;flex:1;min-width:0}#aiView figcaption{font-size:12px;margin-bottom:4px}#aiView figure img{width:100%;border:1px solid var(--line);background:#fff}
+#aiViewTx .aiA{margin-top:8px;font-size:13px;padding:6px 10px;border-radius:8px;background:#e6f6ec;color:#11633a}#aiViewTx .aiA.no{background:var(--zone);color:var(--mut)}#aiList .rec{color:var(--mut)}
 #aiViewTx{font-size:14px;line-height:1.6;margin:10px 0}#aiDec button.on{background:var(--cob);color:#fff;border-color:var(--cob)}
 #aiBtn,#helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#aiBtn:hover,#helpBtn:hover{background:rgba(255,255,255,.14)}
 #site2d{border:1px solid var(--line);border-radius:12px;padding:0;width:min(1100px,calc(100% - 24px));height:min(820px,calc(100% - 24px));background:var(--bg);color:var(--ink)}
@@ -367,7 +368,7 @@ function aiTargets() {
     for (const t of g.values()) {
       const p = B.plans.get(t.planId), sl = slabsOfB(B, t.planId, t.area), a = sl.reduce((s, q) => s + Math.abs(polyArea(q)), 0) / 1e6;
       const ova = o && o.floors ? t.floors.map(n => [n, o.floors[n.replace(/층$/, 'F')]]).filter(x => x[1] > 0) : [];
-      out.push({ key: name + ' ' + t.floors.join('·'), bname: name, file, floors: t.floors, plan: p, slabs: sl, area: a, ova, void: !!p.void });
+      out.push({ key: name + ' ' + t.floors.join('·'), bname: name, bi, planId: t.planId, areaKey: t.area, file, floors: t.floors, plan: p, slabs: sl, area: a, ova, void: !!p.void });
     }
   }
   return out;
@@ -383,7 +384,7 @@ function aiLines(file, boxes) {
 }
 // AI 검토 그림: 평면 전체 범위(frame) → 그 안의 창(win)을 그림. overlay면 계산 결과(바닥 주황·구조벽 빨강·기타 벽 파랑)를 겹침, grid면 칸(A~H×1~8), text면 원본 글자, hi면 짚은 칸 테두리
 function aiFrame(t, L) {
-  const b = t.plan.box, pad = L ? L.pad : 3000; let X0 = b.x0 - pad, Y0 = b.y0 - pad, X1 = b.x1 + pad, Y1 = b.y1 + pad;
+  const b = t.plan.box, pad = L ? L.pad : Math.max(3000, 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0)); let X0 = b.x0 - pad, Y0 = b.y0 - pad, X1 = b.x1 + pad, Y1 = b.y1 + pad;
   for (const P of t.slabs) for (const q of P) { X0 = Math.min(X0, q[0] - 1000); Y0 = Math.min(Y0, q[1] - 1000); X1 = Math.max(X1, q[0] + 1000); Y1 = Math.max(Y1, q[1] + 1000); }
   return { X0, Y0, X1, Y1 };
 }
@@ -408,6 +409,7 @@ function aiRender(t, L, win, o = {}) {
     for (const r of t.plan.walls.rects) poly(q4(r), 'rgba(220,30,30,.7)');
     for (const c of (t.plan.walls.cols || []).concat((t.plan.wallsX && t.plan.wallsX.cols) || [])) poly(c, 'rgba(220,30,30,.7)');
   }
+  if (o.cand) for (const Q of o.cand.polys) poly(Q, o.cand.mode === 'add' ? 'rgba(0,170,80,.35)' : 'rgba(220,0,0,.28)', o.cand.mode === 'add' ? '#0a9a4a' : '#d00000', 2.5);
   if (o.hi) { const [a, c] = [P(o.hi[0], o.hi[3]), P(o.hi[2], o.hi[1])]; g.fillStyle = 'rgba(200,0,160,.06)'; g.fillRect(a[0], a[1], c[0] - a[0], c[1] - a[1]); g.strokeStyle = '#c800a0'; g.lineWidth = 2.5; g.setLineDash([10, 6]); g.strokeRect(a[0], a[1], c[0] - a[0], c[1] - a[1]); g.setLineDash([]); }
   g.restore();
   if (o.grid) { // 칸 표시(A~H × 1~8): AI가 위치를 칸으로 말함
@@ -439,19 +441,30 @@ function aiPrompt(t, im) {
 let aiBusy = false, aiCards = [], aiItems = [], aiCur = -1, aiCost = 0;
 const aiShort = s => String(s).replace(/^A\d\d-\d+\s*/, '').replace(/평면도\s*/, '').replace(/2F·3F·4F·5F·6F·7F·8F·9F·10F·11F·12F/, '2F~12F').replace(/(\d+F)(·\d+F)+·(\d+F)/g, '$1~$3');
 const aiCellTx = c => !c || !c.length ? '' : c.length <= 2 ? c.join('·') : c[0] + '~' + c[c.length - 1];
-function aiProg(on, done, n, cost) { const p = $('aiProg'); p.hidden = !on; if (!on) return; p.querySelector('i').style.width = (n ? 100 * done / n : 0) + '%'; p.querySelector('.tx').textContent = `AI 검토 ${done}/${n}${cost ? ' · $' + cost.toFixed(2) : ''}`; }
+function aiProg(on, done, n, cost, tx) { const p = $('aiProg'); p.hidden = !on; if (!on) return; p.querySelector('i').style.width = (n ? 100 * done / n : 0) + '%'; p.querySelector('.tx').textContent = tx || `AI 검토 ${done}/${n}${cost ? ' · $' + cost.toFixed(2) : ''}`; }
+// ── 결과·판단 저장: 같은 평면도 파일(이름·크기)이면 새로고침·재배포 뒤에도 브라우저(localStorage)에 남음 ──
+function aiSig() { const fs = S.multi && S.bldgs.length > 1 ? S.bldgs.map(b => b.file) : [S.planFileObj]; return fs.every(f => f) ? fs.map(f => f.name + ':' + f.size).join('|') : ''; }
+const aiStoreKey = sig => 'jeonin.aiRev.' + sig;
+function aiLoadStore(sig) { try { return JSON.parse(localStorage.getItem(aiStoreKey(sig)) || 'null'); } catch (e) { return null; } }
+function aiSave() { const sig = aiSig(); if (!sig) return; try { localStorage.setItem(aiStoreKey(sig), JSON.stringify({ v: 1, cost: aiCost, cards: aiCards.map(c => ({ key: c.t.key, fr: c.fr, res: c.res, err: c.err })), fix: S.aiFix || {} })); } catch (e) { } }
+async function aiEnsureLines(cards) {
+  const need = cards.filter(c => !c.L && c.t.file); const byFile = new Map(); need.forEach(c => { const k = c.t.file.name; (byFile.get(k) || byFile.set(k, { file: c.t.file, cs: [] }).get(k)).cs.push(c); });
+  for (const { file, cs } of byFile.values()) { let r = null; try { r = await aiLines(file, cs.map((c, i) => ({ id: i, ...c.t.plan.box }))); } catch (e) { r = null; } cs.forEach((c, i) => { c.L = r ? r.find(x => x.id === i) || null : null; }); }
+}
 async function aiReview(opt = {}) {
   if (aiBusy) return []; const ts = aiTargets(); if (!ts.length) { $('status').textContent = '먼저 도면 폴더를 연결해 3D를 세워 주세요.'; return []; }
   // 원본 도면 없이(저장한 작업 파일로 열었을 때) 검토하면 AI가 계산 결과만 보고 판단하므로 막음
   if (!opt.dry && !ts.some(t => t.file)) { alert('원본 도면이 없어 AI 검토를 할 수 없습니다.\n\n저장한 작업 파일(.json)에는 원본 도면이 들어 있지 않습니다. [도면 폴더 연결]로 DWG 폴더를 열고 다시 눌러 주세요.'); return []; }
-  const client = opt.dry ? null : await window.__aiClient(); if (!opt.dry && !client) { aiOpenKey('[AI 검토]에는 API 키가 필요합니다.'); return []; }
-  aiBusy = true; S.aiRev = []; aiCards = []; aiItems = []; $('aiPanel').hidden = true; aiProg(true, 0, ts.length);
+  const client = opt.dry ? null : opt.client || await window.__aiClient(); if (!opt.dry && !client) { aiOpenKey('[AI 검토]에는 API 키가 필요합니다.'); return []; }
+  // 다시 검토: 이전 판단으로 넣은 바닥 보정은 지움(새 판단을 고르게)
+  if (!opt.dry) { S.aiFix = {}; aiRefresh(); }
+  aiBusy = true; S.aiRev = []; aiCards = []; aiItems = []; $('aiPanel').hidden = true; aiProg(true, 0, ts.length, 0, '원본 도면 다시 읽는 중');
   try {
-    const byFile = new Map(); ts.forEach((t, i) => { const k = t.file ? t.file.name : ''; (byFile.get(k) || byFile.set(k, { file: t.file, items: [] }).get(k)).items.push(i); });
-    const Ls = [];
-    for (const { file, items } of byFile.values()) { let r = null; try { r = await aiLines(file, items.map(i => ({ id: i, ...ts[i].plan.box }))); } catch (e) { r = null; } items.forEach(i => { Ls[i] = r ? r.find(x => x.id === i) : null; }); }
-    aiCards = ts.map((t, i) => ({ t, L: Ls[i], fr: aiFrame(t, Ls[i]), im: aiDraw(t, Ls[i]), res: null, err: null }));
+    aiCards = aiTargets().map(t => ({ t, L: null, fr: null, im: null, res: null, err: null }));
+    await aiEnsureLines(aiCards);
+    aiCards.forEach(c => { c.fr = aiFrame(c.t, c.L); c.im = aiDraw(c.t, c.L); });
     if (opt.dry) return aiCards.map(c => ({ key: c.t.key, url: c.im.url }));
+    aiProg(true, 0, aiCards.length);
     let done = 0, cost = 0; const run = async c => {
       try {
         if (!c.L) throw { message: '원본 도면 없음(검토 안 함)' };
@@ -459,47 +472,130 @@ async function aiReview(opt = {}) {
           messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: c.im.url.split(',')[1] } }, { type: 'text', text: aiPrompt(c.t, c.im) }] }] });
         const usd = (res.usage.input_tokens || 0) * 4e-6 + (res.usage.output_tokens || 0) * 20e-6; cost += usd;
         if (res.stop_reason === 'refusal') c.err = '답을 받지 못함(거절)';
-        else { const j = JSON.parse(res.content.filter(b => b.type === 'text').map(b => b.text).join('')); j.issues.forEach(x => { x.dec = ''; }); c.res = { ...j, usd }; S.aiRev.push({ key: c.t.key, ...c.res }); }
+        else { const j = JSON.parse(res.content.filter(b => b.type === 'text').map(b => b.text).join('')); j.issues.forEach(x => { x.dec = ''; }); c.res = { ...j, usd }; }
       } catch (e) { c.err = '실패: ' + (e && e.status ? e.status + ' ' : '') + (e && e.message || e); }
       done++; aiProg(true, done, aiCards.length, cost);
     };
     const q = aiCards.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await run(q.shift()); }));
-    aiCost = cost; aiPanel();
+    aiCost = cost; aiSync(); aiSave(); aiPanel();
     return S.aiRev;
   } finally { aiBusy = false; aiProg(false); }
 }
+function aiSync() { S.aiRev = aiCards.filter(c => c.res).map(c => ({ key: c.t.key, ...c.res })); }
+// 저장본 되살리기: ① 이 평면도 파일로 저장한 결과 ② 예전 화면에서 옮겨 둔 판단(jeonin.aiRevImport). [반영]으로 고른 것은 바닥에 넣음
+async function aiRestore() {
+  const sig = aiSig(), ts = aiTargets(); if (!ts.length) return false;
+  let st = sig ? aiLoadStore(sig) : null, imp = null;
+  if (!st) { try { imp = JSON.parse(localStorage.getItem('jeonin.aiRevImport') || 'null'); } catch (e) { imp = null; } if (!Array.isArray(imp) || !imp.some(r => ts.some(t => t.key === r.key))) return false; }
+  aiBusy = true; aiProg(true, 0, 1, 0, '저장한 AI 검토 불러오는 중');
+  try {
+    // 저장본 기준 바닥(보정 전)으로 칸 위치를 다시 잡아야 하므로, 판단을 다시 넣기 전에는 보정을 비움
+    S.aiFix = {}; aiRefresh();
+    const by = new Map((st ? st.cards : imp.map(r => ({ key: r.key, res: { outline: r.outline, issues: r.issues, summary: r.summary, usd: r.usd || 0 } }))).map(c => [c.key, c]));
+    aiCards = aiTargets().filter(t => by.has(t.key)).map(t => { const s = by.get(t.key); return { t, L: null, fr: s.fr || null, im: null, res: s.res || null, err: s.err || null }; });
+    aiCost = st ? st.cost || 0 : imp.reduce((a, r) => a + (r.usd || 0), 0);
+    await aiEnsureLines(aiCards); aiCards.forEach(c => { if (!c.fr) c.fr = aiFrame(c.t, c.L); });
+    let ok = 0, miss = 0;
+    for (const c of aiCards) if (c.res) for (const x of c.res.issues) if (x.dec === '반영') { const r = aiApply(c, x, true); if (r) ok++; else if (aiRegionOK(x)) miss++; }
+    aiRefresh(); aiSync(); aiSave(); if (imp) localStorage.removeItem('jeonin.aiRevImport');
+    aiPanel(); $('aiSum').textContent += ok || miss ? ` · 반영 ${ok}곳${miss ? `, 못 찾음 ${miss}` : ''}` : '';
+    return true;
+  } finally { aiBusy = false; aiProg(false); }
+}
+// ── 반영: 짚은 칸 둘레에서 원본 선(구조벽·기타 벽·창호)으로 닫힌 구역을 찾아 바닥에 더하거나 뺌 ──
+const aiRegionOK = x => x.kind === '바닥 외곽 빠짐' || x.kind === '바닥 외곽 넘침';
+function aiRegion(c, x) {
+  const mode = x.kind === '바닥 외곽 빠짐' ? 'add' : x.kind === '바닥 외곽 넘침' ? 'sub' : null; if (!mode) return null;
+  const L = c.L, fr = c.fr, hi = fr && aiCellsRect(fr, x.cells); if (!L || !hi) return { mode, polys: [], a: 0, msg: !L ? '원본 선이 없어 구역을 찾지 못함' : '칸 이름을 읽지 못함' };
+  const m = Math.max(fr.X1 - fr.X0, fr.Y1 - fr.Y0) / AI_N, X0 = Math.max(fr.X0, hi[0] - m), Y0 = Math.max(fr.Y0, hi[1] - m), X1 = Math.min(fr.X1, hi[2] + m), Y1 = Math.min(fr.Y1, hi[3] + m);
+  const cs = Math.max(100, Math.max(X1 - X0, Y1 - Y0) / 700), W = Math.ceil((X1 - X0) / cs), H = Math.ceil((Y1 - Y0) / cs), N = W * H, b = c.t.plan.box;
+  const gx = v => (v - X0) / cs, gy = v => (v - Y0) / cs, bar = new Uint8Array(N), sl = new Uint8Array(N);
+  const line = (ax, ay, bx, by) => { const n = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))) + 1; for (let i = 0; i <= n; i++) { const px = Math.floor(ax + (bx - ax) * i / n), py = Math.floor(ay + (by - ay) * i / n); if (px >= 0 && py >= 0 && px < W && py < H) bar[py * W + px] = 1; } };
+  for (let i = 0; i < L.n; i++) { const k = L.cls[i]; if (k < 1 || k > 3) continue; line(gx(L.seg[4 * i] + b.x0), gy(L.seg[4 * i + 1] + b.y0), gx(L.seg[4 * i + 2] + b.x0), gy(L.seg[4 * i + 3] + b.y0)); }
+  const fill = (rings, M) => { const R = rings.map(Q => Q.map(q => [gx(q[0]), gy(q[1])])); for (let j = 0; j < H; j++) { const yc = j + 0.5, xs = []; for (const P of R) for (let i = 0, k = P.length - 1; i < P.length; k = i++) { const [xi, yi] = P[i], [xk, yk] = P[k]; if ((yi > yc) !== (yk > yc)) xs.push(xi + (yc - yi) * (xk - xi) / (yk - yi)); } xs.sort((p, q) => p - q); for (let t = 0; t + 1 < xs.length; t += 2) for (let i = Math.max(0, Math.ceil(xs[t] - 0.5)); i <= Math.min(W - 1, Math.floor(xs[t + 1] - 0.5)); i++) M[j * W + i] = 1; } };
+  const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
+  for (const r of t_walls(c.t)) fill([r], bar);
+  fill(c.t.slabs, sl);
+  const dil = (M, r) => { const T = new Uint8Array(N), O = new Uint8Array(N); for (let j = 0; j < H; j++) { let l = -1e9; for (let i = 0; i < W; i++) { if (M[j * W + i]) l = i; if (i - l <= r) T[j * W + i] = 1; } l = 1e9; for (let i = W - 1; i >= 0; i--) { if (M[j * W + i]) l = i; if (l - i <= r) T[j * W + i] = 1; } }
+    for (let i = 0; i < W; i++) { let l = -1e9; for (let j = 0; j < H; j++) { if (T[j * W + i]) l = j; if (j - l <= r) O[j * W + i] = 1; } l = 1e9; for (let j = H - 1; j >= 0; j--) { if (T[j * W + i]) l = j; if (l - j <= r) O[j * W + i] = 1; } } return O; };
+  const r = Math.max(1, Math.round(450 / cs)), barD = dil(bar, r); // 문·틈(약 0.9m 이하)은 막힌 것으로
+  const free = new Uint8Array(N); for (let i = 0; i < N; i++) free[i] = !barD[i] && (mode === 'add' ? !sl[i] : sl[i]) ? 1 : 0;
+  const near = mode === 'add' ? dil(sl, r + Math.ceil(500 / cs) + 2) : dil(sl.map(v => 1 - v), r + 2);
+  const lab = new Int32Array(N).fill(-1), stack = new Int32Array(N), hx0 = gx(hi[0]), hx1 = gx(hi[2]), hy0 = gy(hi[1]), hy1 = gy(hi[3]); let slN = 0; for (let i = 0; i < N; i++) slN += sl[i];
+  const keep = new Uint8Array(N); let nk = 0;
+  for (let s0 = 0; s0 < N; s0++) { if (!free[s0] || lab[s0] >= 0) continue; let sp = 0, n = 0, inH = 0, edge = false, nr = false; const cells = []; stack[sp++] = s0; lab[s0] = s0;
+    while (sp) { const p = stack[--sp], i = p % W, j = (p - i) / W; cells.push(p); n++; if (i + .5 >= hx0 && i + .5 <= hx1 && j + .5 >= hy0 && j + .5 <= hy1) inH++; if (i === 0 || j === 0 || i === W - 1 || j === H - 1) edge = true; if (near[p]) nr = true;
+      for (const q of [i > 0 ? p - 1 : -1, i < W - 1 ? p + 1 : -1, j > 0 ? p - W : -1, j < H - 1 ? p + W : -1]) if (q >= 0 && free[q] && lab[q] < 0) { lab[q] = s0; stack[sp++] = q; } }
+    const aM2 = n * cs * cs / 1e6;
+    if (edge || !nr || aM2 < (mode === 'add' ? 2 : 1) || inH / n < (mode === 'add' ? 0.3 : 0.6) || (mode === 'sub' && n > 0.5 * slN)) continue;
+    for (const p of cells) keep[p] = 1; nk += n; }
+  if (!nk) return { mode, polys: [], a: 0, msg: '도면 선으로 닫힌 구역을 찾지 못함(반영해도 바닥은 그대로)' };
+  // 줄 단위 칸 → 사각형 → 합침 → 벽 두께만큼(문·틈 막은 폭 + 0.3m) 넓힘
+  const rects = []; for (let j = 0; j < H; j++) { let i = 0; while (i < W) { if (!keep[j * W + i]) { i++; continue; } let e = i; while (e + 1 < W && keep[j * W + e + 1]) e++; rects.push([[X0 + i * cs, Y0 + j * cs], [X0 + (e + 1) * cs, Y0 + j * cs], [X0 + (e + 1) * cs, Y0 + (j + 1) * cs], [X0 + i * cs, Y0 + (j + 1) * cs]]); i = e + 1; } }
+  let P = C.polyOffset(C.polyUnion(rects), (r + 1) * cs + (mode === 'add' ? 300 : 0));
+  if (mode === 'sub') P = C.polyIntersect(P, c.t.slabs);
+  P = aiSolid(P);
+  const a0 = c.t.slabs.reduce((s, q) => s + Math.abs(polyArea(q)), 0), nw = mode === 'add' ? aiSolid(C.polyUnion(c.t.slabs, P)) : aiSolid(C.polyDiff(c.t.slabs, P)), a1 = nw.reduce((s, q) => s + Math.abs(polyArea(q)), 0);
+  return { mode, polys: P, a: (a1 - a0) / 1e6, a0: a0 / 1e6, a1: a1 / 1e6 };
+}
+function t_walls(t) { const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]], p = t.plan; return p.walls.rects.map(q4).concat(((p.wallsX && p.wallsX.rects) || []).map(q4), p.walls.cols || [], (p.wallsX && p.wallsX.cols) || []); }
+// 구멍·0.5㎡ 미만 조각은 버림(바닥은 구멍 없는 외곽들로 씀)
+function aiSolid(P) { if (!P.length) return P; const big = P.reduce((m, q) => Math.abs(polyArea(q)) > Math.abs(polyArea(m)) ? q : m, P[0]), sg = Math.sign(polyArea(big)); return P.filter(q => Math.sign(polyArea(q)) === sg && Math.abs(polyArea(q)) >= 5e5); }
+const aiFixKey = (bname, planId, area) => `${bname}|${planId}|${area == null ? '' : area}`;
+function aiApply(c, x, quiet) {
+  const R = x._cand || (x._cand = aiRegion(c, x)); if (!R || !R.polys.length) return false;
+  const k = aiFixKey(S.multi && S.bldgs.length > 1 ? c.t.bname : '', c.t.planId, c.t.areaKey), id = aiId(c, x);
+  const F = (S.aiFix ||= {}); F[k] = (F[k] || []).filter(f => f.id !== id).concat([{ id, mode: R.mode, polys: R.polys.map(q => q.map(v => [Math.round(v[0]), Math.round(v[1])])), a: Math.round(R.a * 10) / 10, where: aiShort(c.t.key) + ' ' + aiCellTx(x.cells) }]);
+  if (!quiet) aiRefresh(); return true;
+}
+function aiUnapply(c, x) { const k = aiFixKey(S.multi && S.bldgs.length > 1 ? c.t.bname : '', c.t.planId, c.t.areaKey), id = aiId(c, x); if (S.aiFix && S.aiFix[k]) { S.aiFix[k] = S.aiFix[k].filter(f => f.id !== id); if (!S.aiFix[k].length) delete S.aiFix[k]; } aiRefresh(); }
+// 보정이 바뀌면: 카드의 바닥(t.slabs)·후보를 새로 잡고 3D·체크리스트를 다시 그림
+function aiRefresh() { for (const c of aiCards) { const B = S.multi && S.bldgs.length > 1 ? (c.t.bi === S.bi ? S : S.bldgs[c.t.bi]) : S; if (B && B.plans) { c.t.slabs = slabsOfB(B, c.t.planId, c.t.areaKey); c.t.area = c.t.slabs.reduce((s, q) => s + Math.abs(polyArea(q)), 0) / 1e6; } if (c.res) c.res.issues.forEach(x => { if (x.dec !== '반영') x._cand = null; }); } try { updateScene(); renderChk(); } catch (e) { } }
 // 오른쪽 결과 목록: 평면 줄(외곽 판정) + 그 아래 지적 줄. 누르면 현재 결과·원본 비교 창
 function aiPanel() {
   aiItems = []; const box = $('aiList'); box.innerHTML = '';
-  const mark = d => d === '반영' ? '<b class="ok">✓</b>' : d === '아님' ? '<b class="no">✕</b>' : d === '보류' ? '<b>…</b>' : '';
+  const mark = (c, x) => x.dec === '반영' ? (aiApplied(c, x) ? '<b class="ok" title="바닥에 반영됨">✓</b>' : '<b class="rec" title="반영으로 골랐지만 바닥은 그대로(기록만)">✓</b>') : x.dec === '아님' ? '<b class="no">✕</b>' : x.dec === '보류' ? '<b>…</b>' : '';
   aiCards.forEach((c, ci) => {
     const add = (ii, html, cls) => { const k = aiItems.length; aiItems.push({ ci, ii }); const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = html; b.onclick = () => aiShow(k); box.appendChild(b); return b; };
     const v = c.res ? c.res.outline.verdict : c.err || '결과 없음';
     add(-1, `<span class="n">${esc(aiShort(c.t.key))}</span><span class="v${c.res && v === '맞음' ? ' ok' : ''}">${esc(v)}</span>`, 'aiP');
-    if (c.res) c.res.issues.forEach((x, ii) => add(ii, `<span class="m">${mark(x.dec)}</span><span>${esc(x.kind)} · ${esc(aiCellTx(x.cells))}</span><span class="c c${x.confidence}">${esc(x.confidence)}</span>`, 'aiI'));
+    if (c.res) c.res.issues.forEach((x, ii) => add(ii, `<span class="m">${mark(c, x)}</span><span>${esc(x.kind)} · ${esc(aiCellTx(x.cells))}</span><span class="c c${x.confidence}">${esc(x.confidence)}</span>`, 'aiI'));
   });
-  $('aiSum').textContent = `${aiCards.length}장 · 약 $${aiCost.toFixed(2)}`;
+  const nf = Object.values(S.aiFix || {}).reduce((s, a) => s + a.length, 0);
+  $('aiSum').textContent = `${aiCards.length}장 · 약 $${aiCost.toFixed(2)}${nf ? ` · 바닥 반영 ${nf}곳` : ''}`;
   $('aiPanel').style.top = (document.querySelector('header').getBoundingClientRect().bottom + 8) + 'px'; $('aiPanel').hidden = false;
 }
-function aiShow(k) {
+const aiId = (c, x) => c.t.key + '|' + (x.cells || []).join(',') + '|' + x.kind;
+const aiApplied = (c, x) => Object.values(S.aiFix || {}).some(a => a.some(f => f.id === aiId(c, x)));
+async function aiShow(k) {
   const it = aiItems[k]; if (!it) return; aiCur = k; const c = aiCards[it.ci], x = it.ii >= 0 ? c.res.issues[it.ii] : null, fr = c.fr;
+  if (!c.L) { $('aiViewTx').textContent = '원본 도면 읽는 중…'; await aiEnsureLines([c]); if (aiCur !== k) return; }
   let win = fr, hi = null;
   if (x) { hi = aiCellsRect(fr, x.cells); if (hi) { const cw = (fr.X1 - fr.X0) / AI_N, ch = (fr.Y1 - fr.Y0) / AI_N, m = Math.max(cw, ch) * 0.6; win = { X0: Math.max(fr.X0, hi[0] - m), Y0: Math.max(fr.Y0, hi[1] - m), X1: Math.min(fr.X1, hi[2] + m), Y1: Math.min(fr.Y1, hi[3] + m) }; } }
-  const o = { W: 640, H: 520, k: 2, hi, fs: x ? 13 : 10 };
+  const R = x && aiRegionOK(x) ? (x._cand || (x._cand = aiRegion(c, x))) : null, on = x && x.dec === '반영' && aiApplied(c, x);
+  const o = { W: 640, H: 520, k: 2, hi, fs: x ? 13 : 10, cand: R && R.polys.length && !on ? R : null };
   $('aiImgA').src = aiRender(c.t, c.L, win, { ...o, overlay: true }).url; $('aiImgB').src = aiRender(c.t, c.L, win, { ...o, text: true }).url;
   $('aiViewT').textContent = aiShort(c.t.key) + (x ? ` · ${x.kind} · ${aiCellTx(x.cells)}` : ' · 전체');
-  $('aiViewTx').innerHTML = x ? `<b>${esc(x.what)}</b><br>→ ${esc(x.suggestion)} <span class="hint">(확신 ${esc(x.confidence)})</span>` : c.res ? `<b>외곽 ${esc(c.res.outline.verdict)}</b> — ${esc(c.res.outline.note)}` : esc(c.err || '');
+  const ar = R ? (on ? `<div class="aiA ok">바닥에 반영됨 (${R.a >= 0 ? '+' : ''}${R.a.toFixed(0)}㎡) · [반영]을 다시 누르면 되돌림</div>` : R.polys.length ? `<div class="aiA">[반영]하면 ${R.mode === 'add' ? '초록' : '빨강'} 구역을 바닥에 ${R.mode === 'add' ? '더함' : '뺌'}: ${R.a >= 0 ? '+' : ''}${R.a.toFixed(0)}㎡ (${R.a0.toFixed(0)} → ${R.a1.toFixed(0)}㎡)</div>` : `<div class="aiA no">${esc(R.msg)}</div>`) : x ? '<div class="aiA no">이 종류는 [반영]해도 기록만 합니다(바닥은 그대로)</div>' : '';
+  $('aiViewTx').innerHTML = x ? `<b>${esc(x.what)}</b><br>→ ${esc(x.suggestion)} <span class="hint">(확신 ${esc(x.confidence)})</span>${ar}` : c.res ? `<b>외곽 ${esc(c.res.outline.verdict)}</b> — ${esc(c.res.outline.note)}` : esc(c.err || '');
   $('aiDec').hidden = !x; if (x) $('aiDec').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.d === x.dec));
   $('aiPrev').disabled = k <= 0; $('aiNext').disabled = k >= aiItems.length - 1;
   const d = $('aiView'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
 }
-$('aiDec').querySelectorAll('button').forEach(b => b.onclick = () => { const it = aiItems[aiCur], x = it && it.ii >= 0 && aiCards[it.ci].res.issues[it.ii]; if (!x) return; x.dec = x.dec === b.dataset.d ? '' : b.dataset.d; aiPanel(); aiShow(aiCur < aiItems.length - 1 ? aiCur + 1 : aiCur); });
+$('aiDec').querySelectorAll('button').forEach(b => b.onclick = async () => {
+  const it = aiItems[aiCur], c = it && aiCards[it.ci], x = it && it.ii >= 0 && c.res.issues[it.ii]; if (!x) return;
+  const was = x.dec; x.dec = was === b.dataset.d ? '' : b.dataset.d;
+  if (was === '반영' && x.dec !== '반영') aiUnapply(c, x);
+  if (x.dec === '반영' && aiRegionOK(x)) aiApply(c, x);
+  aiSync(); aiSave(); aiPanel();
+  if (x.dec === '반영' && aiApplied(c, x)) await aiShow(aiCur); else await aiShow(aiCur < aiItems.length - 1 ? aiCur + 1 : aiCur);
+});
 $('aiPrev').onclick = () => aiShow(aiCur - 1); $('aiNext').onclick = () => aiShow(aiCur + 1); $('aiViewClose').onclick = () => $('aiView').close();
 $('aiPanelX').onclick = () => { $('aiPanel').hidden = true; };
 function aiOpenKey(msg) { const d = $('ai'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); $('aiMsg').textContent = msg; }
-window.__aiReview = aiReview;
-$('aiRun').onclick = () => { if (aiBusy) return; if (!aiKey()) { aiOpenKey('[AI 검토]에는 API 키가 필요합니다. 키를 넣고 [저장하고 확인]을 누른 뒤 다시 [AI 검토]를 눌러 주세요.'); return; } if (aiCards.some(c => c.res || c.err)) { aiPanel(); return; } aiReview(); };
-$('aiAgain').onclick = () => { if (confirm('AI 검토를 다시 돌릴까요? 지금 결과와 고른 판단은 지워지고 비용이 다시 듭니다.')) aiReview(); };
+window.__aiReview = aiReview; window.__aiRestore = aiRestore; window.__aiItems = () => aiItems; window.__aiShow = aiShow;
+$('aiRun').onclick = async () => { if (aiBusy) return; if (aiCards.some(c => c.res || c.err)) { aiPanel(); return; } if (await aiRestore()) return; if (!aiKey()) { aiOpenKey('[AI 검토]에는 API 키가 필요합니다. 키를 넣고 [저장하고 확인]을 누른 뒤 다시 [AI 검토]를 눌러 주세요.'); return; } aiReview(); };
+$('aiAgain').onclick = () => { if (confirm('AI 검토를 다시 돌릴까요? 지금 결과와 고른 판단, 바닥 반영은 지워지고 비용이 다시 듭니다.')) aiReview(); };
 $('guideOk').onclick = () => { try { if ($('guideSkip').checked) localStorage.setItem('jeonin3d.skipGuide', '1'); } catch (e) { } $('guide').close(); pickDir(); };
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
 $('fLevel').onchange = e => openFile(e.target.files[0], 'level');
@@ -890,7 +986,15 @@ function baseSlab(B, planId, area, outline) {
   } catch (e) { polys = outline; }
   B.baseSlab[k] = { polys, note }; return polys;
 }
+// AI 검토에서 사람이 [반영]한 바닥 보정(S.aiFix: 동|평면|면적표 구획 → 더할/뺄 다각형). 같은 평면도 파일이면 브라우저 저장본에서 되살림
+function aiFixNow() { const sig = typeof aiSig === 'function' ? aiSig() : ''; if (sig && sig !== S.aiFixSig) { S.aiFixSig = sig; let d = null; try { d = JSON.parse(localStorage.getItem('jeonin.aiRev.' + sig) || 'null'); } catch (e) { } S.aiFix = (d && d.fix) || {}; } return S.aiFix || {}; }
 function slabsOfB(B, planId, area) {
+  const sl = slabsOfBase(B, planId, area), F = aiFixNow(); if (!Object.keys(F).length) return sl;
+  const fx = F[`${S.multi && S.bldgs.length > 1 ? (B === S ? S.bldgs[S.bi].name : B.name) : ''}|${planId}|${area == null ? '' : area}`]; if (!fx || !fx.length) return sl;
+  let r = sl; for (const f of fx) r = f.mode === 'add' ? C.polyUnion(r, f.polys) : C.polyDiff(r, f.polys);
+  return aiSolid(r);
+}
+function slabsOfBase(B, planId, area) {
   const g = area != null && B.area ? B.area.groups[area] : null;
   if (g && g.plan === planId && g.outline && g.outline.length) return baseSlab(B, planId, area, g.outline);
   const p = B.plans.get(planId), sl = p.slabs;
@@ -1225,7 +1329,7 @@ window.__exportState = (full) => {
   const slimPlans = P => [...P.values()].map(slimPlan);
   const slimArea = A => A ? { name: A.name, groups: A.groups.map(g => ({ title: g.title, lo: g.lo, hi: g.hi, plan: g.plan, outline: g.outline, pieces: [] })) } : null;
   const st = { view: true, name: S.name, ref: S.ref, typH: S.typH, layers: [], clusters: S.clusters.map(c => ({ id: c.id, box: c.box })),
-    plans: slimPlans(S.plans), levels: S.levels, rows: S.rows, area: slimArea(S.area), baseEL: +$('baseEL').value, slabT: +$('slabT').value };
+    plans: slimPlans(S.plans), levels: S.levels, rows: S.rows, area: slimArea(S.area), baseEL: +$('baseEL').value, slabT: +$('slabT').value, ...(S.aiFix && Object.keys(S.aiFix).length ? { aiFix: S.aiFix } : {}) };
   if (S.multi && S.bldgs.length > 1) { saveCur(); Object.assign(st, { bi: S.bi, SO: S.SO, bldgs: S.bldgs.map(b => ({ name: b.name, place: b.place, ref: b.ref, rows: b.rows, plans: b.plans ? slimPlans(b.plans) : [], area: slimArea(b.area),
     ...(full ? { placeHow: b.placeHow, fpLocal: b.fpLocal, fpHow: b.fpHow, baseEL: b.baseEL, baseHow: b.baseHow, zOff: b.zOff, hNote: b.hNote, hSet: b.hSet, hidden: b.hidden, file: b.file ? b.file.name : undefined } : {}) })) }); }
   if (full) Object.assign(st, { full: true, ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, comUser: S.comUser ?? null, context: S.context || null,
@@ -1235,6 +1339,7 @@ window.__exportState = (full) => {
 // 저장된 현장 열기: 계산 결과와 체크리스트에서 고친 값까지 되살린다(다시 읽기는 원본 도면을 올려야 함)
 window.__loadState = async (st, label) => {
   S.planFileObj = null; // 작업 파일에는 원본 도면이 없음(앞서 연 도면을 AI 검토가 잘못 읽지 않게)
+  S.aiFix = st.aiFix || {}; S.aiFixSig = ''; aiCards = []; $('aiPanel').hidden = true;
   await loadSample(st);
   if (st.full) {
     Object.assign(S, { ctx: st.ctx || null, locAddr: st.locAddr || '', ov: st.ov || null, sa: st.sa || null, north: st.north || null, siteLv: st.siteLv || null, siteBd: st.siteBd || null, context: st.context || null,
@@ -1639,6 +1744,7 @@ function renderChk() {
       + (anyEv ? ' · 유리는 창호(CW·창) 선이 있는 외곽만' : ' · 창호 근거 없는 저장본 → 벽 없는 외곽을 유리로 봄') + (anyBlank && !(S.docs && S.docs.length) ? ' · 입면도·마감도면이 있으면 참고 문구를 함께 보여 줌' : '') + docRef(), null,
       F.length === 1 ? `벽 ${F[0].solid}% · 유리 ${F[0].glass}%` + (F[0].blank ? ` · 근거 없음 ${F[0].blank}%(${F[0].infer === 'glass' ? '유리로' : '벽으로'} 추정)` : '')
         : anyBlank ? `평면 ${F.length}개 중 ${F.filter(f => f.blank > 15).length}개는 근거 없는 외곽이 많아 추정` : `평면 ${F.length}개 외피 근거 있음`]); } }
+  { const F = Object.values(S.aiFix || {}).flat(); if (F.length) { const sum = F.reduce((t, f) => t + (f.mode === 'add' ? 1 : -1) * Math.abs(f.a || 0), 0); items.push(['warn', 'AI 검토 보정', `AI가 짚고 사람이 [반영]한 바닥 보정 ${F.length}곳: ` + F.map(f => `${f.where} ${f.mode === 'add' ? '+' : '−'}${Math.abs(f.a || 0).toFixed(0)}㎡`).join(' · ') + ' · 도면 선으로 닫힌 구역을 더하거나 뺌(도면 근거는 있으나 자동 판독이 아님)', null, `${F.length}곳 · 바닥 ${sum >= 0 ? '+' : ''}${sum.toFixed(0)}㎡`]); } }
   if (S.north) items.push(['ok', '방위', `배치도 방위 기호(${S.north.src}) · 북쪽 = 도면 ${Math.round(S.north.deg)}° 방향`, null, `북쪽 = 도면 ${Math.round(S.north.deg)}°`]);
   { const C = S.ctx, A = S.locAddr || (S.ov && S.ov.addr) || '';
     if (C) { const m = C.맞춤 || {}; items.push([m.수준 === '정확' ? 'ok' : m.수준 === '대략' ? 'warn' : 'bad', '위치·주변', `${C.대지위치 || A} · ${m.수준 || ''}: ${m.설명 || ''} · 주변 건물 ${ctxCount().b}동 · 필지 ${ctxCount().p}개${m.수준 === '정확' && (C['대지_필지(추정)'] || []).length ? ` · 대지 필지 ${C['대지_필지(추정)'].length}개 확인` : ''}`, null, `위치 ${m.수준 || '확인'} · 주변 건물 ${ctxCount().b}동`]); }
@@ -1966,7 +2072,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못하고, 외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
-    <li>[AI 설정]: [AI 검토]에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다. [AI 검토]는 평면마다 원본 선 위에 계산 결과를 겹친 그림을 Claude가 보고 바닥 외곽 빠짐·넘침, 바닥 밖 벽, 인식 못 한 벽을 칸(A1~H8)으로 짚습니다. 진행 막대가 끝나면 오른쪽에 목록이 생기고, 항목을 누르면 현재 결과와 원본 도면을 나란히 보며 [반영]·[아님]·[보류]를 고릅니다(지금은 기록만, 3D는 그대로).</li>
+    <li>[AI 설정]: [AI 검토]에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다. [AI 검토]는 평면마다 원본 선 위에 계산 결과를 겹친 그림을 Claude가 보고 바닥 외곽 빠짐·넘침, 바닥 밖 벽, 인식 못 한 벽을 칸(A1~H8)으로 짚습니다. 진행 막대가 끝나면 오른쪽에 목록이 생기고, 항목을 누르면 현재 결과와 원본 도면을 나란히 보며 [반영]·[아님]·[보류]를 고릅니다. 바닥 빠짐·넘침은 [반영]하면 도면 선으로 닫힌 구역을 바닥에 넣거나 빼고(체크리스트 ⚠ AI 검토 보정), 결과와 판단은 같은 도면이면 새로고침 뒤에도 남습니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" id="helpClose" class="pri">닫기</button></div>
 </dialog>
@@ -1982,7 +2088,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
 <aside id="aiPanel" hidden aria-label="AI 검토 결과">
   <div class="hd"><b>AI 검토</b><span id="aiSum" class="hint"></span><button type="button" id="aiAgain" title="다시 검토(비용 다시 듦)">다시</button><button type="button" id="aiPanelX" title="닫기">✕</button></div>
   <div id="aiList"></div>
-  <p class="hint ft">항목을 누르면 현재 결과와 원본 도면을 나란히 봅니다. 판단은 기록만 하고 3D는 바꾸지 않습니다.</p>
+  <p class="hint ft">항목을 누르면 현재 결과와 원본 도면을 나란히 봅니다. 바닥 빠짐·넘침은 [반영]하면 도면 선으로 닫힌 구역(초록·빨강)을 바닥에 넣거나 빼고, 다시 누르면 되돌립니다. 결과와 판단은 이 브라우저에 남습니다.</p>
 </aside>
 <dialog id="aiView" aria-labelledby="aiViewT">
   <div class="row" style="align-items:center;gap:8px"><h3 id="aiViewT" style="margin:0;flex:1"></h3><button type="button" id="aiPrev">이전</button><button type="button" id="aiNext">다음</button><button type="button" id="aiViewClose">닫기</button></div>
