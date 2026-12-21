@@ -133,7 +133,27 @@ self.onmessage = async ev => {
       }
       const R = P => P ? P.map(q => [Math.round(q[0]), Math.round(q[1])]) : null;
       if (sa && !sa.err) { if (sa.lot) sa.lot.pts = R(sa.lot.pts); sa.items.forEach(it => it.pts = R(it.pts)); sa.bldgFp.forEach(b => b.pts = R(b.pts)); (sa.bridges || []).forEach(b => b.pts = R(b.pts)); }
-      post('site', { name: m.name, res, sa, north: C.northOf(sx), n: cands.length });
+      // 배치도 근거 보기(2D)용: 대지(없으면 동 위치) 둘레 선만 추려 보냄. 짧은 선은 빼고 25만 개를 넘으면 긴 선부터
+      let bg = null, placedPts = [];
+      try {
+        placedPts = res.map((r, i) => { if (!r.label && !r.ok) return null; const c = Math.cos(r.rot || 0), s2 = Math.sin(r.rot || 0); return { name: m.bldgs[i].name, polys: m.bldgs[i].polys.map(P => R(P.map(q => [c * q[0] - s2 * q[1] + (r.tx || 0), s2 * q[0] + c * q[1] + (r.ty || 0)]))) }; }).filter(Boolean);
+        const ref = (sa && !sa.err && sa.lot ? sa.lot.pts : null) || placedPts.flatMap(b => b.polys.flat());
+        if (ref && ref.length) {
+          const xs = ref.map(q => q[0]), ys = ref.map(q => q[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), pad = Math.max(20000, 0.35 * Math.max(w, h));
+          const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+          const S0 = sf.seg, keep = [], len = [];
+          for (let i = 0; i < S0.length; i += 4) {
+            const a = S0[i], b = S0[i + 1], c = S0[i + 2], d = S0[i + 3];
+            if ((a < x0 && c < x0) || (a > x1 && c > x1) || (b < y0 && d < y0) || (b > y1 && d > y1)) continue;
+            const l = Math.hypot(c - a, d - b); if (l < 300) continue; keep.push(i); len.push(l);
+          }
+          let idx = keep; const MAX = 250000;
+          if (keep.length > MAX) { const t = len.slice().sort((p, q) => q - p)[MAX - 1]; idx = keep.filter((_, k) => len[k] >= t).slice(0, MAX); }
+          const f = new Float32Array(idx.length * 4); idx.forEach((i, k) => { f[k * 4] = S0[i] - x0; f[k * 4 + 1] = S0[i + 1] - y0; f[k * 4 + 2] = S0[i + 2] - x0; f[k * 4 + 3] = S0[i + 3] - y0; });
+          bg = { x0, y0, x1, y1, seg: f, n: idx.length, total: keep.length };
+        }
+      } catch (e) { bg = null; }
+      post('site', { name: m.name, res, sa, north: C.northOf(sx), n: cands.length, bg, placedPts }, bg ? [bg.seg.buffer] : []);
     } else if (m.type === 'block') {
       say('블록을 풀어 선으로 만드는 중');
       flat = C.flattenBlock(ix, m.name);

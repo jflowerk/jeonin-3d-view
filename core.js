@@ -881,6 +881,83 @@ ${nodes}</visual_scene></library_visual_scenes>
 </COLLADA>`;
 }
 
+// IFC4(STEP 글자 파일): Pascal·레빗·아키캐드 등에서 여는 BIM 형식. 층 = IfcBuildingStorey, 벽 = IfcWall, 기둥 = IfcColumn,
+// 바닥 = IfcSlab(FLOOR), 지붕 = IfcSlab(ROOF), 지하 천장 = IfcSlab(BASESLAB 아님 → FLOOR). 모두 다각형을 세운 형상(IfcExtrudedAreaSolid), 단위 mm
+// 추정 매스(평면 est·roofs[].est): 이름 뒤 '(추정)' + 속성 묶음 'JEONIN_근거'의 '추정'=참 + '추정 매스' 표현 레이어
+export function buildIfc(floors, plans, slabT, origin, title, roofs = []) {
+  const ox = origin[0], oy = origin[1];
+  const L = []; let n = 0;
+  const add = t => { L.push(`#${++n}=${t};`); return `#${n}`; };
+  // STEP 문자열: ASCII 밖 글자는 \X2\hhhh\X0\ 로
+  const str = t => "'" + String(t).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]+/g, m => '\\X2\\' + [...m].map(c => { const u = c.codePointAt(0); return u > 0xffff ? [0xd800 + ((u - 0x10000) >> 10), 0xdc00 + ((u - 0x10000) & 0x3ff)].map(v => v.toString(16).toUpperCase().padStart(4, '0')).join('') : u.toString(16).toUpperCase().padStart(4, '0'); }).join('') + '\\X0\\') + "'";
+  const num = v => { const r = Math.round(v * 10) / 10; const t = String(r); return /[.e]/i.test(t) ? t : t + '.'; };
+  // 22자 GlobalId(IFC base64). 제목에서 씨앗을 만들어 같은 입력이면 같은 id
+  const A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
+  let seed = 2166136261; for (const c of String(title)) seed = Math.imul(seed ^ c.codePointAt(0), 16777619) >>> 0;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0); };
+  const gid = () => { let g = A64[rnd() % 4]; for (let i = 1; i < 22; i++) g += A64[rnd() % 64]; return str(g); };
+  const isEst = id => !!(plans.get(id) || {}).est;
+
+  const O = add('IFCCARTESIANPOINT((0.,0.,0.))'), DZ = add('IFCDIRECTION((0.,0.,1.))'), DX = add('IFCDIRECTION((1.,0.,0.))');
+  const AX0 = add(`IFCAXIS2PLACEMENT3D(${O},${DZ},${DX})`);
+  const CTX = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${AX0},$)`);
+  const BODY = add(`IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,${CTX},$,.MODEL_VIEW.,$)`);
+  const U1 = add('IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)'), U2 = add('IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)'), U3 = add('IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)'), U4 = add('IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)');
+  const UA = add(`IFCUNITASSIGNMENT((${U1},${U2},${U3},${U4}))`);
+  const PROJ = add(`IFCPROJECT(${gid()},$,${str(title)},${str('도면→3D 매스')},$,$,$,(${CTX}),${UA})`);
+  const PS = add(`IFCLOCALPLACEMENT($,${AX0})`), SITE = add(`IFCSITE(${gid()},$,${str('대지')},$,$,${PS},$,$,.ELEMENT.,$,$,$,$,$)`);
+  const PB = add(`IFCLOCALPLACEMENT(${PS},${AX0})`), BLD = add(`IFCBUILDING(${gid()},$,${str(title)},$,$,${PB},$,$,.ELEMENT.,$,$,$)`);
+  add(`IFCRELAGGREGATES(${gid()},$,$,$,${PROJ},(${SITE}))`); add(`IFCRELAGGREGATES(${gid()},$,$,$,${SITE},(${BLD}))`);
+
+  const prof = P => { const pts = P.map(q => add(`IFCCARTESIANPOINT((${num(q[0])},${num(q[1])}))`)); return add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE((${pts.join(',')},${pts[0]}))`)})`); };
+  const axAt = {}; const ax = z => axAt[z] || (axAt[z] = add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((0.,0.,${num(z)}))`)},${DZ},${DX})`));
+  const area = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  const estReps = [], estEls = [];
+  // P: 다각형(이미 원점 기준 mm), z0: 형상 바닥(배치 기준 높이), h: 두께
+  const solid = (P, z0, h, est) => {
+    if (!P || P.length < 3 || Math.abs(area(P)) < 100 || h <= 0) return null;
+    const rep = add(`IFCSHAPEREPRESENTATION(${BODY},'Body','SweptSolid',(${add(`IFCEXTRUDEDAREASOLID(${prof(P)},${ax(z0)},${DZ},${num(h)})`)}))`);
+    if (est) estReps.push(rep);
+    return add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
+  };
+  const storeys = [], byName = new Map();
+  for (const f of floors) {
+    const est = isEst(f.planId), nm = f.name + (est ? '(추정)' : '');
+    const pl = add(`IFCLOCALPLACEMENT(${PB},${ax(f.z)})`);
+    const st = add(`IFCBUILDINGSTOREY(${gid()},$,${str(nm)},$,$,${pl},$,$,.ELEMENT.,${num(f.z)})`);
+    storeys.push(st); const rec = { st, pl, els: [] }; byName.set(f.name, rec);
+    const p = plans.get(f.planId); if (!p) continue;
+    const dx = p.shift.dx - ox, dy = p.shift.dy - oy, mv = P => P.map(q => [q[0] + dx, q[1] + dy]);
+    const el = (kind, P, z0, h, i) => { const sh = solid(mv(P), z0, h, est); if (!sh) return;
+      const name = str(`${kind} ${nm} ${i + 1}`);
+      const e = add(kind === '구조벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.SOLIDWALL.)` : kind === '내벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.PARTITIONING.)` : kind === '기둥' ? `IFCCOLUMN(${gid()},$,${name},$,$,${pl},${sh},$,.COLUMN.)` : `IFCSLAB(${gid()},$,${name},$,$,${pl},${sh},$,.FLOOR.)`);
+      rec.els.push(e); if (est) estEls.push(e); };
+    const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
+    p.walls.rects.forEach((r, i) => el('구조벽', q4(r), slabT, f.h - slabT, i));
+    ((p.wallsX && p.wallsX.rects) || []).forEach((r, i) => el('내벽', q4(r), slabT, f.h - slabT, i));
+    p.walls.cols.forEach((c, i) => el('기둥', c, slabT, f.h - slabT, i));
+    p.slabs.forEach((P, i) => el('바닥', P, 0, slabT, i));
+  }
+  // 지붕·지하 천장 판: 좌표는 이미 원점 기준, z는 절대 높이 → 그 층 배치 기준으로 바꿈
+  for (const rf of roofs) {
+    const rec = byName.get(rf.name) || byName.values().next().value; if (!rec) continue;
+    const f = floors.find(x => x.name === rf.name), z0 = rf.z - (f ? f.z : 0);
+    rf.parts.forEach((P, i) => { const sh = solid(P, z0, rf.t, rf.est); if (!sh) return;
+      const e = add(`IFCSLAB(${gid()},$,${str(`${rf.kind || '지붕'} ${rf.name}${rf.est ? '(추정)' : ''} ${i + 1}`)},$,$,${rec.pl},${sh},$,${(rf.kind || '지붕') === '지붕' ? '.ROOF.' : '.FLOOR.'})`);
+      rec.els.push(e); if (rf.est) estEls.push(e); });
+  }
+  if (storeys.length) add(`IFCRELAGGREGATES(${gid()},$,$,$,${BLD},(${storeys.join(',')}))`);
+  for (const rec of byName.values()) if (rec.els.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid()},$,$,$,(${rec.els.join(',')}),${rec.st})`);
+  if (estEls.length) {
+    const pv = add(`IFCPROPERTYSINGLEVALUE(${str('추정')},${str('도면에 평면이 없어 설계개요 면적 등으로 추정한 매스')},IFCBOOLEAN(.T.),$)`);
+    const pset = add(`IFCPROPERTYSET(${gid()},$,${str('JEONIN_근거')},$,(${pv}))`);
+    add(`IFCRELDEFINESBYPROPERTIES(${gid()},$,$,$,(${estEls.join(',')}),${pset})`);
+    add(`IFCPRESENTATIONLAYERASSIGNMENT(${str('추정 매스')},$,(${estReps.join(',')}),$)`);
+  }
+  const ts = new Date().toISOString().slice(0, 19);
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\nFILE_NAME(${str(title + '.ifc')},'${ts}',(''),(''),'jeonin-3d-view','jeonin-3d-view','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${L.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
+}
+
 // 압축 없는 zip(STORE)
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }

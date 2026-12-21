@@ -48,13 +48,14 @@
   - `detectClusters`, `detectWalls`, `footprintBest`(+`envelopeWalls`, `orthoClean`)
   - `alignPlans`(그리드 기호 맞춤), `parseOverview`(설계개요 표·대지위치·공사명)
   - `placeOnSite`(배치도에 동 놓기), `siteAnalyze`(대지 경계·부속동·부지·레벨·연결통로), `northOf`
-  - `facadeRuns` / `glassRuns`, `buildRuby` / `buildDae`
+  - `facadeRuns` / `glassRuns`, `buildRuby` / `buildDae` / `buildIfc`(IFC4 글자 파일 직접 작성, 의존 없음: 층=IfcBuildingStorey, 구조벽=IfcWall SOLIDWALL, 내벽·판넬=PARTITIONING, 바닥·지붕=IfcSlab FLOOR/ROOF, 추정은 속성 'JEONIN_근거'·레이어 '추정 매스'. 검증은 web-ifc·`@pascal-app/ifc-converter`로 함. 현장 B는 Pascal에서 구조벽 대부분이 벽으로, 얇고 짧은 내벽 조각은 메시로 들어오고 변환 약 5분)
   - `roofParts`(층 천장 = 이 층 바닥 − 위층 바닥. 지하층에도 적용, 맨 위 지하층은 [지하 천장]), `polyUnion` / `polyDiff` / `polyIntersect` / `polyOffset`: 다각형 연산은 `lib/clipper`(clipper-lib 6.4.2)를 씁니다. clipper2-js 1.2.4는 오프셋 결과가 틀려 쓰지 않습니다.
 - `index.html`
   - 화면, 상태 `S`, 여러 동 상태 `S.bldgs`, 체크리스트 `renderChk`, 3D(`geoFor`, `updateScene`)
   - 추정 매스(평면 `est`, 지금은 여러 동 옥탑): 3D에서 반투명 주황(`matEst`) + 점선 테두리(`matEstE`) + '(추정)' 이름표. 스케치업 내보내기도 구분: Ruby는 '추정 매스(도면 근거 없음)' 그룹 + [추정 매스] 태그 + 반투명 주황 재질, DAE는 같은 이름 노드 + `추정_매스` 재질, 층·지붕 이름 뒤 '(추정)'(`roofs[].est`, 평면 `est`)
   - 체크리스트 항목은 `[상태, 제목, 근거 전문, 버튼, 짧은 결과]`. 제목 줄에 짧은 결과를 먼저 보이고 근거 전문은 아래 작은 글씨(✓는 접힘). 회귀 비교는 근거 전문(`detail`)만 하고, 짧은 결과는 요약의 `result`로 출력만 함
   - 체크리스트 항목은 4번째 값으로 버튼을 달 수 있음(`.chkAct`). 여러 동 높이 ⚠에 [공통 층고 ○m 적용]: 사용자가 눌러야 적용(`S.comUser`), 적용 뒤에도 근거가 아니므로 ⚠ 유지
+  - [배치도에서 보기](`openSite2d`, `#site2d`): 워커가 대지 둘레 배치도 선을 추려(25만 개까지, 300mm 미만 빼고) `site` 메시지의 `bg`로 보냄 → 캔버스에 대지 경계·맞춘 건물 외곽(`placedPts`)·부속시설·부지·연결통로·레벨(부지 레벨에 쓴 것 빨강/뺀 것 회색)을 겹침. 체크리스트 버튼(`siteBtn`). 원본 2D 뷰어(mlightcad cad-viewer)는 22MB·three 0.186·DWG 두 번 읽기라 쓰지 않음
   - 3D [대지]: 배치도 대지 경계와 대지 안 레벨 표기(`siteMap`: 단일 동은 `S.place1`을 거꾸로, 여러 동은 `S.SO` 기준). 단면 범위(`SEC.bb`)에는 넣지 않고 [전체 보기]만 대지까지 맞춤
   - 작업 저장·열기: `__exportState(true)` / `__loadState`
   - 폴더 역할 나누기: `roleScore`, `__openDwgSet`

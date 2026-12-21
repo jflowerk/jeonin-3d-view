@@ -24,6 +24,12 @@ header .sub{opacity:.8;font-size:13px}
 #expBar{display:flex;gap:6px;align-items:center;position:relative}#expBar[hidden]{display:none}
 #expBar button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#expBar button:hover{background:rgba(255,255,255,.14)}#expBar #dlZip{background:#fff;color:var(--cob);border-color:#fff;font-weight:600}
 #helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#helpBtn:hover{background:rgba(255,255,255,.14)}
+#site2d{border:1px solid var(--line);border-radius:12px;padding:0;width:min(1100px,calc(100% - 24px));height:min(820px,calc(100% - 24px));background:var(--bg);color:var(--ink)}
+#site2d::backdrop{background:rgba(10,20,40,.35)}
+#site2d .bar{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
+#site2d canvas{display:block;width:100%;height:calc(100% - 92px);cursor:grab;background:#fff;touch-action:none}
+#site2d .lg{display:flex;gap:12px;flex-wrap:wrap;padding:6px 14px;font-size:12px;color:var(--mut);border-top:1px solid var(--line)}
+#site2d .lg i{display:inline-block;width:14px;height:10px;margin-right:4px;vertical-align:-1px;border-radius:2px}
 #help h4{margin:14px 0 2px;font-size:14px}#help p{margin:4px 0;font-size:13px;line-height:1.65}#help table td{white-space:normal}#help table td:first-child{white-space:nowrap}
 #expHelp summary{list-style:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:50%;width:28px;height:28px;display:grid;place-items:center;font-size:13px}#expHelp summary::-webkit-details-marker{display:none}
 #expHelp .pop{position:absolute;right:0;top:40px;width:360px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:13px;z-index:20}#expHelp .pop p{margin:8px 0 0}
@@ -135,6 +141,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다. 도면 근거 없이 추정한 매스(옥탑 추정 등)는 따로 묶이고 '추정 매스' 태그·주황 재질이 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
       <p>· <b>.dae</b> [파일] → [가져오기]로 엽니다. 웹판 스케치업이나 다른 3D 프로그램용이며 단위는 mm입니다.</p>
+      <p>· <b>.ifc</b> Pascal·레빗·아키캐드 같은 BIM 프로그램에서 엽니다(IFC4). 층마다 구조벽·내벽·기둥·바닥·지붕으로 나뉘고, 추정 매스에는 '추정' 속성이 붙습니다.</p>
       <p><b>작업 저장 (.json)</b> 이 사이트의 [저장한 작업 열기]로 다시 여는 파일입니다. 층 구성과 고친 값이 들어 있고 원본 도면은 들어가지 않습니다.</p>
     </div></details></span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
 <div class="prog" id="prog"></div>
@@ -968,12 +975,13 @@ function makeFiles() {
   const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(S.plans.get(r.f.planId) || {}).est }));
   const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
   const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
-  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
-  return { rb, dae, readme, title };
+  const ifc = C.buildIfc(fl, S.plans, slabT, o, title, roofs);
+  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n[IFC] Pascal·레빗·아키캐드 등 BIM 프로그램에서 열기(IFC4, 층·벽·기둥·바닥·지붕, 단위 mm)\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
+  return { rb, dae, ifc, readme, title };
 }
 $('dlZip').onclick = async () => {
   const f = makeFiles(), enc = new TextEncoder();
-  const zip = C.makeZip([{ name: `${f.title}_3D매스.rb`, data: enc.encode(f.rb) }, { name: `${f.title}_3D매스.dae`, data: enc.encode(f.dae) }, { name: '읽어주세요.txt', data: enc.encode(f.readme) }]);
+  const zip = C.makeZip([{ name: `${f.title}_3D매스.rb`, data: enc.encode(f.rb) }, { name: `${f.title}_3D매스.dae`, data: enc.encode(f.dae) }, { name: `${f.title}_3D매스.ifc`, data: enc.encode(f.ifc) }, { name: '읽어주세요.txt', data: enc.encode(f.readme) }]);
   const name = `${f.title}_3D매스.zip`;
   const d = await getDl();
   if (d) {
@@ -1289,7 +1297,7 @@ function singleChk() {
     const pt = !S.siteFile ? '배치도 없음' : S.siteBusy ? '배치도 확인 중' : P ? (P.ok ? `배치도 위치 맞춤 · ${P.how}` : `배치도 위치 못 맞춤 · ${P.how}`) : '배치도 위치 확인 못 함';
     // 1층 외곽은 건축면적(수평투영)보다 작거나 같은 게 보통 → 넘치거나 많이 작으면 확인
     const st = S.siteBusy ? 'wait' : d == null ? 'warn' : d > 0.08 || d < -0.25 ? 'warn' : P && P.ok ? 'ok' : 'warn';
-    out.push([st, '건물 위치·1층 외곽', `${pt} · 1층 ${f0(a)}㎡` + (t ? ` (${tl} ${f0(t)}㎡, ${(d * 100).toFixed(0)}%)` : ' · 설계개요 기준값 없음') + (t && !ob ? ' · 건축면적은 위층 돌출까지 포함하므로 1층이 더 작을 수 있음' : ''), null,
+    out.push([st, '건물 위치·1층 외곽', `${pt} · 1층 ${f0(a)}㎡` + (t ? ` (${tl} ${f0(t)}㎡, ${(d * 100).toFixed(0)}%)` : ' · 설계개요 기준값 없음') + (t && !ob ? ' · 건축면적은 위층 돌출까지 포함하므로 1층이 더 작을 수 있음' : ''), siteBtn('bldg'),
       (!S.siteFile ? '배치도 없음' : S.siteBusy ? '확인 중' : P ? (P.ok ? '배치도에 맞춤' + (P.score != null ? ` · 외곽 일치 ${Math.round(P.score * 100)}%` : '') : '배치도 위치 못 맞춤') : '위치 확인 못 함') + ` · 1층 ${f0(a)}㎡` + (t ? ` (개요 ${(d * 100).toFixed(0)}%)` : '')]); }
   // 층수
   { const ab = fl.filter(f => !isB(f.name) && !isTop(f.name)).length, bl = fl.filter(f => isB(f.name)).length, ph = fl.filter(f => isTop(f.name)).length;
@@ -1314,6 +1322,67 @@ function singleChk() {
       `지상 ${h.toFixed(1)}m` + (oh ? ` (개요 ${oh}m)` : '') + (hasLv ? ' · 단면도 레벨' : useE ? ' · 입면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
   return out;
 }
+// ── 배치도에서 보기(2D 근거): 워커가 추린 배치도 선(S.siteBg) 위에 대지 경계·건물 위치·시설·레벨을 겹쳐 그림 ──
+const SV = { k: '', sc: 1, tx: 0, ty: 0 };
+const siteBtn = k => S.siteBg ? { label: '배치도에서 보기', act: 'site2d', v: k } : null;
+function site2dFocus(k) {
+  const b = S.siteBg; if (!b) return null;
+  let P = [];
+  if (k === 'bldg') P = (S.sitePlaced || []).flatMap(x => x.polys.flat());
+  if (!P.length && S.sa && S.sa.lot) P = S.sa.lot.pts;
+  if (!P.length) return { x0: 0, y0: 0, x1: b.x1 - b.x0, y1: b.y1 - b.y0 };
+  const xs = P.map(q => q[0] - b.x0), ys = P.map(q => q[1] - b.y0), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), m = Math.max(w, h) * 0.12 + 3000;
+  return { x0: Math.min(...xs) - m, y0: Math.min(...ys) - m, x1: Math.max(...xs) + m, y1: Math.max(...ys) + m };
+}
+function site2dFit(k) {
+  const cv = $('site2dC'), r = site2dFocus(k); if (!r) return;
+  const W = cv.clientWidth, H = cv.clientHeight; SV.sc = Math.min(W / (r.x1 - r.x0), H / (r.y1 - r.y0));
+  SV.tx = W / 2 - SV.sc * (r.x0 + r.x1) / 2; SV.ty = H / 2 + SV.sc * (r.y0 + r.y1) / 2; site2dDraw();
+}
+function site2dDraw() {
+  const cv = $('site2dC'), b = S.siteBg; if (!cv || !b) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const X = x => SV.tx + SV.sc * x, Y = y => SV.ty - SV.sc * y, wx = x => X(x - b.x0), wy = y => Y(y - b.y0);
+  // 배치도 선
+  g.strokeStyle = '#c3c9d4'; g.lineWidth = 0.7; g.beginPath(); const f = b.seg;
+  for (let i = 0; i < f.length; i += 4) { g.moveTo(X(f[i]), Y(f[i + 1])); g.lineTo(X(f[i + 2]), Y(f[i + 3])); }
+  g.stroke();
+  const poly = (P, fill, stroke, lw, dash) => { if (!P || P.length < 2) return; g.beginPath(); P.forEach((q, i) => i ? g.lineTo(wx(q[0]), wy(q[1])) : g.moveTo(wx(q[0]), wy(q[1]))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.setLineDash(dash || []); g.strokeStyle = stroke; g.lineWidth = lw || 1.5; g.stroke(); g.setLineDash([]); } };
+  const label = (t, x, y, col) => { g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); };
+  const cen = P => { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
+  const sa = S.sa || {}, hot = SV.k;
+  if (sa.lot) poly(sa.lot.pts, hot === 'lot' ? 'rgba(18,64,224,.07)' : null, '#1240e0', hot === 'lot' ? 3 : 2);
+  for (const it of sa.items || []) { if (!it.pts) continue; const est = !/배치도 선/.test(it.how || ''); const ann = it.kind === 'annex';
+    poly(it.pts, ann ? 'rgba(31,157,106,.25)' : 'rgba(120,80,200,.18)', ann ? '#1f9d6a' : '#7850c8', hot === 'items' ? 2.2 : 1.4, est ? [6, 4] : null);
+    const c = it.label || cen(it.pts); label(it.name + (est ? '(추정)' : ''), wx(c[0]), wy(c[1]), ann ? '#13734d' : '#5a3aa0'); }
+  for (const br of sa.bridges || []) if (br.pts) poly(br.pts, 'rgba(0,150,170,.3)', '#00808f', 1.4, /배치도/.test(br.how || '') ? null : [6, 4]);
+  for (const x of S.sitePlaced || []) { for (const P of x.polys) poly(P, 'rgba(242,140,40,.35)', '#c25a12', hot === 'bldg' ? 2.4 : 1.4); const c = cen(x.polys.flat()); label(x.name, wx(c[0]), wy(c[1]), '#8a3d08'); }
+  // 레벨: 부지 레벨에 쓴 것(대지 안)은 빨강, 뺀 것은 회색
+  const used = new Set(((S.siteLv && S.siteLv.pts) || []).map(p => Math.round(p.x) + ',' + Math.round(p.y)));
+  for (const l of sa.levels || []) { const on = used.has(Math.round(l.x) + ',' + Math.round(l.y)), x = wx(l.x), y = wy(l.y);
+    if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    g.beginPath(); g.arc(x, y, hot === 'lv' ? 4 : 3, 0, Math.PI * 2); g.fillStyle = on ? '#c0392b' : '#9aa3b2'; g.fill();
+    if (hot === 'lv' || SV.sc > 0.006) { g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)'; const t = (+l.v).toFixed(2); g.strokeText(t, x + 6, y); g.fillStyle = on ? '#8e2a1f' : '#6b7383'; g.fillText(t, x + 6, y); } }
+}
+function openSite2d(k) {
+  if (!S.siteBg) { status('배치도 선이 없습니다(배치도를 읽은 뒤에 볼 수 있습니다)'); return; }
+  const d = $('site2d'); SV.k = k;
+  const T = { lot: '대지 경계', lv: '부지 레벨', items: '대지 안 구성', bldg: '건물 위치' }[k] || '배치도';
+  $('site2dT').textContent = `배치도에서 보기 · ${T}`;
+  $('site2dSub').textContent = `${S.siteFile ? S.siteFile.name + ' · ' : ''}선 ${S.siteBg.n.toLocaleString()}개${S.siteBg.total > S.siteBg.n ? ` (대지 둘레 ${S.siteBg.total.toLocaleString()}개 중 긴 선)` : ''}`;
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+  requestAnimationFrame(() => site2dFit(k));
+}
+{ const cv = $('site2dC'); let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, tx: SV.tx, ty: SV.ty }; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => { if (!drag) return; SV.tx = drag.tx + e.clientX - drag.x; SV.ty = drag.ty + e.clientY - drag.y; site2dDraw(); });
+  cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = 'grab'; });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, k = Math.exp(-e.deltaY * 0.0015);
+    SV.tx = mx - (mx - SV.tx) * k; SV.ty = my - (my - SV.ty) * k; SV.sc *= k; site2dDraw(); }, { passive: false });
+  $('site2dFit').onclick = () => site2dFit(SV.k); $('site2dClose').onclick = () => $('site2d').close();
+  window.addEventListener('resize', () => { if ($('site2d').open) site2dDraw(); }); }
 function renderChk() {
   const has = !!(S.ov || S.ovFile || (S.setRoles && S.setRoles.length) || S.multi);
   $('sChk').hidden = !has; if (!has) return;
@@ -1329,7 +1398,7 @@ function renderChk() {
       [o.site && `대지 ${f0(o.site)}㎡`, o.gfa && `연면적 ${f0(o.gfa)}㎡`].filter(Boolean).join(' · ') + (o.floors && o.floors.text ? ` · ${o.floors.text}` : '') + (o.height ? ` · ${o.height}m` : '')]); }
   else items.push([S.ovFile && S.ovBusy ? 'wait' : 'bad', '규모 기준값', S.ovFile ? (S.ovBusy ? '설계개요 읽는 중' : `${S.ovFile.name}에서 설계개요 표(대지면적 칸)를 찾지 못해 숫자 대조를 할 수 없습니다`) : '설계개요가 없어 숫자 대조를 할 수 없습니다', null, S.ovFile ? (S.ovBusy ? '읽는 중' : '개요 표를 못 찾음') : '설계개요 없음']);
   // 3 대지
-  if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '') + (L.byArea ? ' · 동 이름이 없어 대지면적이 맞는 닫힌 선으로 찾음' : ''), null,
+  if (S.sa && S.sa.lot) { const L = S.sa.lot, d = L.diff; items.push([d == null ? 'warn' : Math.abs(d) < 0.02 ? 'ok' : Math.abs(d) < 0.1 ? 'warn' : 'bad', '대지 경계', `배치도 ${f2(L.area)}㎡` + (L.target ? ` vs 설계개요 ${f2(L.target)}㎡ (${(d * 100).toFixed(1)}%)` : '') + (L.gap ? ` · 끊긴 한 변(${(L.gap / 1000).toFixed(1)}m)을 이어 닫음` : '') + (L.byArea ? ' · 동 이름이 없어 대지면적이 맞는 닫힌 선으로 찾음' : ''), siteBtn('lot'),
       `${f2(L.area)}㎡` + (L.target ? ` · 개요와 ${(d * 100).toFixed(1)}% 차` : ' · 개요 대지면적 없음')]); }
   else items.push([S.siteFile ? (S.multiLoading || S.siteBusy ? 'wait' : 'bad') : 'bad', '대지 경계', S.siteFile ? (S.multiLoading || S.siteBusy ? '평면 읽은 뒤 확인' : '대지 경계를 찾지 못함 · 장표는 가상선') : '배치도 없음', null, S.siteFile ? (S.multiLoading || S.siteBusy ? '확인 대기' : '못 찾음') : '배치도 없음']);
   // 부지 레벨(평탄 여부·동별 바닥 레벨)
@@ -1339,22 +1408,22 @@ function renderChk() {
       gentle = slope != null && slope < 1 && d < 1.0,
       flat = d < 0.3 || (v.nMode >= v.n * 0.6 && d < 1.0) || gentle;
     const bl = S.bldgs.map(b => `${b.name} ${b.baseEL != null ? '바닥 ' + b.baseEL + (b.zOff ? ` (부지보다 ${b.zOff > 0 ? '+' : ''}${b.zOff}m)` : '') : '바닥 표기 없음(부지 레벨 가정)'}`).join(' · ');
-    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? (v.nMode >= v.n * 0.6 || d < 0.3 ? '거의 평탄(출입구·경사로 등 국부 단차)' : `거의 평탄(대지 최장 ${diag.toFixed(0)}m에 차 ${d.toFixed(2)}m, 기울기 ${slope.toFixed(1)}%로 완만)`) : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (v.nOut ? ` · 건물 외곽 안 레벨 ${v.nOut}개(층·옥상)는 뺌` : '') + (bl ? ' / ' + bl : ''), null,
+    items.push([flat ? 'ok' : 'warn', '부지 레벨', `대지 안 ${v.kind} ${v.n}개 중 ${v.nMode}개가 ${v.ref}` + (d >= 0.01 ? ` · 전체 ${v.min} ~ ${v.max} (차 ${d.toFixed(2)}m)` : '') + ` → ${flat ? (d >= 0.01 ? (v.nMode >= v.n * 0.6 || d < 0.3 ? '거의 평탄(출입구·경사로 등 국부 단차)' : `거의 평탄(대지 최장 ${diag.toFixed(0)}m에 차 ${d.toFixed(2)}m, 기울기 ${slope.toFixed(1)}%로 완만)`) : '평탄 부지') : '단차 있음(3D 대지는 평면, 동 바닥 레벨만 반영)'}` + (v.nOut ? ` · 건물 외곽 안 레벨 ${v.nOut}개(층·옥상)는 뺌` : '') + (bl ? ' / ' + bl : ''), siteBtn('lv'),
       (flat ? (d >= 0.01 ? '거의 평탄' : '평탄') : '단차 있음') + (d >= 0.01 ? ` (차 ${d.toFixed(2)}m)` : '')]); }
-  else if (S.sa) items.push(['warn', '부지 레벨', '배치도에서 레벨 표기(F.H.·FL·EL)를 찾지 못함 → 평탄 부지로 가정', null, '레벨 표기 없음 → 평탄 가정']);
+  else if (S.sa) items.push(['warn', '부지 레벨', '배치도에서 레벨 표기(F.H.·FL·EL)를 찾지 못함 → 평탄 부지로 가정', siteBtn('lv'), '레벨 표기 없음 → 평탄 가정']);
   // 4 대지 안 구성
   if (S.sa) { const it = S.sa.items || [], an = it.filter(x => x.kind === 'annex'), rs = it.filter(x => x.kind === 'reserve'), pk = (S.sa.parking || []).reduce((t, p) => t + (p.n || 0), 0);
     const est = an.filter(x => !/배치도 선/.test(x.how));
     const br = S.sa.bridges || [];
     const brT = br.length ? ' · 연결통로 ' + br.map(b => `${b.a}–${b.b} ${b.area}㎡ ${b.pts ? (/배치도/.test(b.how) ? '(배치도 선, ' : '(추정, ') + bridgeLevel(b).txt + ')' : '(' + b.how + ')'}`).join(', ') : '';
-    items.push([est.length || an.some(x => !x.pts) || br.some(b => !/배치도/.test(b.how)) ? 'warn' : 'ok', '대지 안 구성', `부속시설 ${an.length}곳(${an.map(x => x.name + (/배치도 선/.test(x.how) ? '' : x.pts ? ' 추정' : ' 못 찾음')).join(', ')}) · 부지 ${rs.map(x => x.name + (x.area ? ' ' + f0(x.area) + '㎡' : '')).join(', ') || '없음'} · 주차 ${pk}대` + brT + (est.length ? ' · 부속시설 추정은 설계개요 면적 크기로 이름 위치에 둠' : ''), null,
+    items.push([est.length || an.some(x => !x.pts) || br.some(b => !/배치도/.test(b.how)) ? 'warn' : 'ok', '대지 안 구성', `부속시설 ${an.length}곳(${an.map(x => x.name + (/배치도 선/.test(x.how) ? '' : x.pts ? ' 추정' : ' 못 찾음')).join(', ')}) · 부지 ${rs.map(x => x.name + (x.area ? ' ' + f0(x.area) + '㎡' : '')).join(', ') || '없음'} · 주차 ${pk}대` + brT + (est.length ? ' · 부속시설 추정은 설계개요 면적 크기로 이름 위치에 둠' : ''), siteBtn('items'),
       `부속 ${an.length}곳 · 주차 ${pk}대` + (br.length ? ` · 연결통로 ${br.length}곳` : '') + (est.length || an.some(x => !x.pts) || br.some(b => !/배치도/.test(b.how)) ? ' · 일부 추정' : '')]); }
   // 5 동 위치·외곽, 6 층수, 7 높이
   if (S.multi && S.bldgs.length) {
     const pl = S.bldgs.map(b => { const a = groundOutline(b).reduce((t, P) => t + Math.abs(polyArea(P)), 0) / 1e6, o = ovB(b.name), t = o && (o.fp || o.floors['1F']);
       return { b, a, t, ok: b.place && b.place.ok, d: t ? (a - t) / t : null }; });
     const bad = pl.filter(x => !x.ok), off = pl.filter(x => x.d != null && Math.abs(x.d) > 0.08);
-    items.push([bad.length ? 'bad' : off.length ? 'warn' : 'ok', '동 위치·1층 외곽', pl.map(x => `${x.b.name} ${x.ok ? (x.b.place.how || '') : '배치도 위치 못 찾음'} · 1층 ${f0(x.a)}㎡${x.t ? ` (개요 ${f0(x.t)}㎡, ${(x.d * 100).toFixed(0)}%)` : ''}`).join(' / '), null,
+    items.push([bad.length ? 'bad' : off.length ? 'warn' : 'ok', '동 위치·1층 외곽', pl.map(x => `${x.b.name} ${x.ok ? (x.b.place.how || '') : '배치도 위치 못 찾음'} · 1층 ${f0(x.a)}㎡${x.t ? ` (개요 ${f0(x.t)}㎡, ${(x.d * 100).toFixed(0)}%)` : ''}`).join(' / '), siteBtn('bldg'),
       bad.length ? `${bad.map(x => x.b.name).join('·')} 위치 못 찾음` : `${pl.length}개 동 모두 맞춤` + (pl.every(x => x.b.place.score != null) ? ` (일치 ${pl.map(x => Math.round(x.b.place.score * 100)).join('·')}%)` : '') + (off.length ? ` · 1층 면적 차 큰 동: ${off.map(x => x.b.name).join('·')}` : '')]);
     const fl = S.bldgs.map(b => { const o = ovB(b.name), want = o ? Object.keys(o.floors).filter(k => /^\d+F$/.test(k)).sort((p, q) => parseInt(p) - parseInt(q)) : null, have = aboveRows(b).map(r => r.name.replace(/층$/, 'F'));
       const miss = want ? want.filter(k => !have.includes(k)) : [];
@@ -1394,7 +1463,7 @@ function renderChk() {
   $('chkList').innerHTML = items.map(([st, t, d, a, s], i) => { const head = `${I[st]} <b>${i + 1}. ${esc(t)}</b>` + (s ? `<span class="chkRes"> — ${esc(s)}</span>` : ''), body = `<div class="hint" style="margin-left:18px">${s ? '<span style="opacity:.75">근거 · </span>' : ''}${esc(d)}</div>` + (a ? `<div style="margin:4px 0 2px 18px"><button class="chkAct" data-act="${esc(a.act)}" data-v="${esc(String(a.v))}" style="min-height:28px;padding:2px 10px;font-size:12px">${esc(a.label)}</button></div>` : '');
     return `<li style="padding:4px 0;border-top:${i ? '1px solid var(--line)' : '0'}">${st === 'ok' ? `<details data-k="${esc(t)}"${open.has(t) ? ' open' : ''}><summary style="cursor:pointer;color:inherit">${head}</summary>${body}</details>` : head + body}</li>`; }).join('');
   // 체크리스트 버튼: 제안값을 사용자가 골라 적용(자동으로 넣지 않음)
-  $('chkList').querySelectorAll('.chkAct').forEach(b => b.onclick = () => { if (b.dataset.act === 'comH') { $('comH').value = b.dataset.v; applyOvHeights(true); } });
+  $('chkList').querySelectorAll('.chkAct').forEach(b => b.onclick = () => { if (b.dataset.act === 'comH') { $('comH').value = b.dataset.v; applyOvHeights(true); } else if (b.dataset.act === 'site2d') openSite2d(b.dataset.v); });
 }
 
 // ── 위치·주변: 대지위치 + 배치도 대지 경계 → 주변 건물·필지(도면 좌표). jeonin-site 커넥터로 부른다(분석은 만들지 않음)
@@ -1498,6 +1567,7 @@ function siteLevels(excl) {
   return L;
 }
 function onSite(m) {
+  S.siteBg = m.bg || null; S.sitePlaced = m.placedPts || [];
   if (!S.multi) {   // 단일 동: 체크리스트 근거만(3D 위치·바닥 레벨은 그대로)
     S.siteBusy = false; S.sa = m.sa && !m.sa.err ? m.sa : null; S.north = m.north || null;
     const r = m.res[0]; S.place1 = r ? { ok: !!r.ok, how: r.how || '', score: r.score || 0, name: r.name, rot: r.rot || 0, tx: r.tx || 0, ty: r.ty || 0 } : null;
@@ -1641,7 +1711,7 @@ function runSet() {
   if (plans.length > 1) { S.place1 = null; S.siteBusy = false; S.ovBusy = !!S.ovFile; resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
   S.multi = false; S.bldgs = []; S.bi = -1; renderBld();
   resetWorker();
-  S.siteFile = get('site') || null; S.siteSent = false; S.siteBusy = !!S.siteFile; S.siteLv = null; S.place1 = null; S.ovBusy = !!S.ovFile;
+  S.siteFile = get('site') || null; S.siteBg = null; S.sitePlaced = []; S.siteSent = false; S.siteBusy = !!S.siteFile; S.siteLv = null; S.place1 = null; S.ovBusy = !!S.ovFile;
   if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf]));
   S.areaFile = null; S.levels = []; S.secLv = null; S.setLevel = !!level; S.setArea = !!area; S.areaDone = false; S.planReady = false;
   if (area) area.arrayBuffer().then(buf => { S.areaFile = { buf, name: area.name }; $('fAreaTxt').textContent = '면적표: ' + area.name; if (S.planReady && !S.area) sendArea(); });
@@ -1678,6 +1748,11 @@ window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateSc
 window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT.JXfromDWG(x); };
 }
 </script>
+<dialog id="site2d" aria-labelledby="site2dT">
+  <div class="bar"><b id="site2dT">배치도에서 보기</b><span class="hint" id="site2dSub" style="margin:0"></span><span style="flex:1"></span><button type="button" id="site2dFit">전체 보기</button><button type="button" id="site2dClose" class="pri">닫기</button></div>
+  <canvas id="site2dC" aria-label="배치도 선과 찾은 근거"></canvas>
+  <div class="lg"><span><i style="background:#1240e0"></i>대지 경계</span><span><i style="background:rgba(242,140,40,.55)"></i>건물 위치(맞춘 1층 외곽)</span><span><i style="background:rgba(31,157,106,.45)"></i>부속시설(점선은 추정)</span><span><i style="background:rgba(120,80,200,.4)"></i>부지</span><span><i style="background:rgba(0,150,170,.45)"></i>연결통로</span><span><i style="background:#c0392b;border-radius:50%"></i>대지 안 레벨</span><span><i style="background:#9aa3b2;border-radius:50%"></i>뺀 레벨(건물 안·대지 밖)</span><span>휠: 확대 · 끌기: 이동</span></div>
+</dialog>
 <dialog id="help" aria-labelledby="helpT">
   <h3 id="helpT">사용 안내</h3>
   <p class="hint" style="margin:0">DWG 도면 폴더를 읽어 층별 3D 매스를 세우고, 무엇을 도면에서 읽었고 무엇을 추정했는지 체크리스트로 보여 줍니다. 도면은 이 브라우저 안에서만 읽고 서버로 보내지 않습니다.</p>
@@ -1694,9 +1769,9 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     </tbody>
   </table>
   <h4>3. 3D 확인·고치기</h4>
-  <p>층 구성 표에서 층 이름·평면·반복·층고를 바로 고칩니다. 여러 동이면 동을 눌러 바꿉니다. 주황 반투명 + 점선 + '(추정)' 이름표는 도면에 평면이 없어 설계개요 면적으로 추정한 매스입니다. [대지]·[지붕]·단면 버튼으로 보기를 바꿉니다.</p>
+  <p>층 구성 표에서 층 이름·평면·반복·층고를 바로 고칩니다. 여러 동이면 동을 눌러 바꿉니다. 주황 반투명 + 점선 + '(추정)' 이름표는 도면에 평면이 없어 설계개요 면적으로 추정한 매스입니다. [대지]·[지붕]·단면 버튼으로 보기를 바꿉니다. 대지 경계·부지 레벨·대지 안 구성·건물 위치 항목의 [배치도에서 보기]를 누르면 원본 배치도 선 위에 찾은 근거를 겹쳐 보여 줍니다.</p>
   <h4>4. 내보내기</h4>
-  <p>[스케치업 파일 받기]: .rb(스케치업 Ruby 콘솔에서 load)·.dae(가져오기). [작업 저장]: 고친 값까지 .json으로 저장하고 [저장한 작업 열기]로 이어서 합니다. 원본 도면은 들어가지 않습니다.</p>
+  <p>[스케치업 파일 받기]: .rb(스케치업 Ruby 콘솔에서 load)·.dae(가져오기)·.ifc(Pascal·레빗 등 BIM 프로그램). [작업 저장]: 고친 값까지 .json으로 저장하고 [저장한 작업 열기]로 이어서 합니다. 원본 도면은 들어가지 않습니다.</p>
   <h4>알아 둘 것</h4>
   <ul>
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
