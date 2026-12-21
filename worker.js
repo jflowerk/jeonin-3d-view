@@ -168,7 +168,9 @@ self.onmessage = async ev => {
         let idx = keep; if (keep.length > MAX) { const L = keep.map(i => Math.hypot(Sg[4 * i + 2] - Sg[4 * i], Sg[4 * i + 3] - Sg[4 * i + 1])); const t = L.slice().sort((p, q) => q - p)[MAX - 1]; idx = keep.filter((_, k) => L[k] >= t).slice(0, MAX); }
         const f = new Float32Array(idx.length * 4), c = new Uint8Array(idx.length);
         idx.forEach((i, k) => { f[4 * k] = Sg[4 * i] - b.x0; f[4 * k + 1] = Sg[4 * i + 1] - b.y0; f[4 * k + 2] = Sg[4 * i + 2] - b.x0; f[4 * k + 3] = Sg[4 * i + 3] - b.y0; c[k] = code[fl.segL[i]]; });
-        out.push({ id: b.id, seg: f, cls: c, n: idx.length, total: keep.length, pad }); tr.push(f.buffer, c.buffer);
+        // 실 이름 등 글자(원본 보기용, 3000개까지): 숫자만인 글자(치수·레벨)는 뺌
+        const tx = []; for (const t of fl.texts) { if (t.x < X0 || t.x > X1 || t.y < Y0 || t.y > Y1 || !/[가-힣A-Za-z]/.test(t.t)) continue; tx.push({ t: t.t, x: t.x - b.x0, y: t.y - b.y0 }); if (tx.length >= 3000) break; }
+        out.push({ id: b.id, seg: f, cls: c, n: idx.length, total: keep.length, pad, tx }); tr.push(f.buffer, c.buffer);
       }
       post('planlines', { name: m.name, boxes: out }, tr);
     } else if (m.type === 'block') {
