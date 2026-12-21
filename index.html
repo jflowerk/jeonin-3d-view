@@ -398,6 +398,7 @@ function aiRender(t, L, win, o = {}) {
   if (o.overlay) for (const Q of t.slabs) poly(Q, 'rgba(255,140,0,.16)');
   if (L) { const col = ['#bdbdbd', '#222', '#7a7a7a', '#2a9bd8']; for (const c of [0, 2, 3, 1]) { g.strokeStyle = col[c]; g.lineWidth = c === 1 ? 1.2 : 0.7; g.beginPath();
     for (let i = 0; i < L.n; i++) { if (L.cls[i] !== c) continue; const a = P(L.seg[4 * i] + b.x0, L.seg[4 * i + 1] + b.y0), e = P(L.seg[4 * i + 2] + b.x0, L.seg[4 * i + 3] + b.y0); g.moveTo(a[0], a[1]); g.lineTo(e[0], e[1]); } g.stroke(); } }
+  if (o.text && !L) { g.fillStyle = '#888'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.fillText('원본 도면 없음 — 도면 폴더로 열어야 보입니다', cw / 2, ch / 2); }
   if (o.text && L && L.tx) { g.fillStyle = '#5a3d9a'; g.font = `${o.fs || 11}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const x of L.tx) { const [px, py] = P(x.x + b.x0, x.y + b.y0); if (px > M && px < cw - M && py > M && py < ch - M) g.fillText(x.t, px, py); } }
   if (o.overlay) {
@@ -441,6 +442,8 @@ const aiCellTx = c => !c || !c.length ? '' : c.length <= 2 ? c.join('·') : c[0]
 function aiProg(on, done, n, cost) { const p = $('aiProg'); p.hidden = !on; if (!on) return; p.querySelector('i').style.width = (n ? 100 * done / n : 0) + '%'; p.querySelector('.tx').textContent = `AI 검토 ${done}/${n}${cost ? ' · $' + cost.toFixed(2) : ''}`; }
 async function aiReview(opt = {}) {
   if (aiBusy) return []; const ts = aiTargets(); if (!ts.length) { $('status').textContent = '먼저 도면 폴더를 연결해 3D를 세워 주세요.'; return []; }
+  // 원본 도면 없이(저장한 작업 파일로 열었을 때) 검토하면 AI가 계산 결과만 보고 판단하므로 막음
+  if (!opt.dry && !ts.some(t => t.file)) { alert('원본 도면이 없어 AI 검토를 할 수 없습니다.\n\n저장한 작업 파일(.json)에는 원본 도면이 들어 있지 않습니다. [도면 폴더 연결]로 DWG 폴더를 열고 다시 눌러 주세요.'); return []; }
   const client = opt.dry ? null : await window.__aiClient(); if (!opt.dry && !client) { aiOpenKey('[AI 검토]에는 API 키가 필요합니다.'); return []; }
   aiBusy = true; S.aiRev = []; aiCards = []; aiItems = []; $('aiPanel').hidden = true; aiProg(true, 0, ts.length);
   try {
@@ -451,6 +454,7 @@ async function aiReview(opt = {}) {
     if (opt.dry) return aiCards.map(c => ({ key: c.t.key, url: c.im.url }));
     let done = 0, cost = 0; const run = async c => {
       try {
+        if (!c.L) throw { message: '원본 도면 없음(검토 안 함)' };
         const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'high', format: { type: 'json_schema', schema: AI_SCHEMA } }, system: AI_SYS,
           messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: c.im.url.split(',')[1] } }, { type: 'text', text: aiPrompt(c.t, c.im) }] }] });
         const usd = (res.usage.input_tokens || 0) * 4e-6 + (res.usage.output_tokens || 0) * 20e-6; cost += usd;
@@ -1230,6 +1234,7 @@ window.__exportState = (full) => {
 };
 // 저장된 현장 열기: 계산 결과와 체크리스트에서 고친 값까지 되살린다(다시 읽기는 원본 도면을 올려야 함)
 window.__loadState = async (st, label) => {
+  S.planFileObj = null; // 작업 파일에는 원본 도면이 없음(앞서 연 도면을 AI 검토가 잘못 읽지 않게)
   await loadSample(st);
   if (st.full) {
     Object.assign(S, { ctx: st.ctx || null, locAddr: st.locAddr || '', ov: st.ov || null, sa: st.sa || null, north: st.north || null, siteLv: st.siteLv || null, siteBd: st.siteBd || null, context: st.context || null,
