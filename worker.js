@@ -154,6 +154,23 @@ self.onmessage = async ev => {
         }
       } catch (e) { bg = null; }
       post('site', { name: m.name, res, sa, north: C.northOf(sx), n: cands.length, bg, placedPts }, bg ? [bg.seg.buffer] : []);
+    } else if (m.type === 'planlines') {
+      // AI 검토용: 평면 범위(boxes)마다 원본 선과 선의 레이어 성격(1 구조벽, 2 기타 벽·판넬, 3 창호, 0 그 밖)을 보냄. 따로 띄운 워커에서만 씀
+      await getLib();
+      const x = parse(m.buf, m.name), cands = C.blockCandidates(x), fl = C.flattenBlock(x, C.defaultBlock(cands));
+      const code = fl.layerNames.map(n => { const c = C.classifyLayer(n); return c === 'struct' ? 1 : c === 'wall' || c === 'panel' ? 2 : c === 'open' ? 3 : c === 'grid' || c === 'etc' ? 9 : 0; });
+      const out = [], tr = [], Sg = fl.seg, MAX = 200000;
+      for (const b of m.boxes) {
+        const pad = Math.max(3000, 0.04 * Math.max(b.x1 - b.x0, b.y1 - b.y0)), X0 = b.x0 - pad, Y0 = b.y0 - pad, X1 = b.x1 + pad, Y1 = b.y1 + pad;
+        const keep = [];
+        for (let i = 0; i < fl.segL.length; i++) { const k = code[fl.segL[i]]; if (k === 9) continue; const ax = Sg[4 * i], ay = Sg[4 * i + 1], bx = Sg[4 * i + 2], by = Sg[4 * i + 3];
+          if (Math.max(ax, bx) < X0 || Math.min(ax, bx) > X1 || Math.max(ay, by) < Y0 || Math.min(ay, by) > Y1) continue; if (Math.abs(bx - ax) + Math.abs(by - ay) < 50) continue; keep.push(i); }
+        let idx = keep; if (keep.length > MAX) { const L = keep.map(i => Math.hypot(Sg[4 * i + 2] - Sg[4 * i], Sg[4 * i + 3] - Sg[4 * i + 1])); const t = L.slice().sort((p, q) => q - p)[MAX - 1]; idx = keep.filter((_, k) => L[k] >= t).slice(0, MAX); }
+        const f = new Float32Array(idx.length * 4), c = new Uint8Array(idx.length);
+        idx.forEach((i, k) => { f[4 * k] = Sg[4 * i] - b.x0; f[4 * k + 1] = Sg[4 * i + 1] - b.y0; f[4 * k + 2] = Sg[4 * i + 2] - b.x0; f[4 * k + 3] = Sg[4 * i + 3] - b.y0; c[k] = code[fl.segL[i]]; });
+        out.push({ id: b.id, seg: f, cls: c, n: idx.length, total: keep.length, pad }); tr.push(f.buffer, c.buffer);
+      }
+      post('planlines', { name: m.name, boxes: out }, tr);
     } else if (m.type === 'block') {
       say('블록을 풀어 선으로 만드는 중');
       flat = C.flattenBlock(ix, m.name);

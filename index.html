@@ -23,6 +23,7 @@ header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
 header .sub{opacity:.8;font-size:13px}
 #expBar{display:flex;gap:6px;align-items:center;position:relative}#expBar[hidden]{display:none}
 #expBar button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#expBar button:hover{background:rgba(255,255,255,.14)}#expBar #dlZip{background:#fff;color:var(--cob);border-color:#fff;font-weight:600}
+#aiRevList .it{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px;display:flex;gap:12px;align-items:flex-start}#aiRevList .it img{width:300px;max-width:40%;border:1px solid var(--line);cursor:zoom-in;background:#fff}#aiRevList .it img.big{width:100%;max-width:100%;cursor:zoom-out}#aiRevList .it.bigw{flex-direction:column}#aiRevList .tx{font-size:13px;line-height:1.6;flex:1}#aiRevList ul{margin:4px 0;padding-left:18px}
 #aiBtn,#helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#aiBtn:hover,#helpBtn:hover{background:rgba(255,255,255,.14)}
 #site2d{border:1px solid var(--line);border-radius:12px;padding:0;width:min(1100px,calc(100% - 24px));height:min(820px,calc(100% - 24px));background:var(--bg);color:var(--ink)}
 #site2d::backdrop{background:rgba(10,20,40,.35)}
@@ -45,16 +46,16 @@ label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
 #sampleNote:empty{display:none}
 #dirBtn{width:100%;min-height:48px;font-size:15px;font-weight:600}
-:is(#guide,#help,#ai){border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
-:is(#guide,#help,#ai)::backdrop{background:rgba(10,20,40,.35)}
-:is(#guide,#help,#ai) h3{margin:0 0 6px;font-size:17px}
-:is(#guide,#help,#ai) table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
-:is(#guide,#help,#ai) th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
-:is(#guide,#help,#ai) td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+:is(#guide,#help,#ai,#aiRev){border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+:is(#guide,#help,#ai,#aiRev)::backdrop{background:rgba(10,20,40,.35)}
+:is(#guide,#help,#ai,#aiRev) h3{margin:0 0 6px;font-size:17px}
+:is(#guide,#help,#ai,#aiRev) table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+:is(#guide,#help,#ai,#aiRev) th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+:is(#guide,#help,#ai,#aiRev) td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 #guide .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}
 #guide .t1{background:var(--cob);color:#fff}#guide .t2{background:var(--zone);color:var(--cobi);border:1px solid var(--cobi)}#guide .t3{background:var(--zone);color:var(--mut);border:1px solid var(--line)}
-:is(#guide,#help,#ai) ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
-:is(#guide,#help,#ai) code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
+:is(#guide,#help,#ai,#aiRev) ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+:is(#guide,#help,#ai,#aiRev) code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
 select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
 button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
 button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
@@ -136,7 +137,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><button id="helpBtn" type="button" title="처음 쓰는 분을 위한 짧은 안내">사용 안내</button><button id="aiBtn" type="button" title="AI 검토에 쓸 Anthropic API 키 넣기">AI 설정</button><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><button id="helpBtn" type="button" title="처음 쓰는 분을 위한 짧은 안내">사용 안내</button><button id="aiBtn" type="button" title="AI 검토에 쓸 Anthropic API 키 넣기">AI 설정</button><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="aiRun" title="원본 평면 선 위에 계산 결과를 겹친 그림을 Claude가 보고 틀리거나 빠진 곳을 짚습니다(API 키 필요)">AI 검토</button><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
       <p><b>스케치업 파일 받기 (.zip)</b> 스케치업에서 여는 3D 매스입니다. 압축을 풀면 두 파일이 있습니다.</p>
       <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다. 도면 근거 없이 추정한 매스(옥탑 추정 등)는 따로 묶이고 '추정 매스' 태그·주황 재질이 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
@@ -306,7 +307,7 @@ function openFile(f, role) {
   if (!f) return;
   if (role === 'plan' && S.reading) resetWorker();
   f.arrayBuffer().then(buf => {
-    if (role === 'plan') { S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
+    if (role === 'plan') { S.planFileObj = f; S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
     else { $('fLevelTxt').textContent = '단면도: ' + f.name; progSet('level', 'run'); }
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
@@ -338,11 +339,105 @@ $('aiClear').onclick = () => { sessionStorage.removeItem(AI_K); localStorage.rem
 $('aiTest').onclick = async () => {
   const k = $('aiKey').value.trim(); if (!k) { $('aiMsg').textContent = '키를 넣어 주세요.'; return; }
   sessionStorage.removeItem(AI_K); localStorage.removeItem(AI_K); ($('aiRemember').checked ? localStorage : sessionStorage).setItem(AI_K, k); aiBtnShow();
+
   $('aiMsg').textContent = '확인 중…';
   try { const c = await window.__aiClient(); const m = await c.models.retrieve(AI_MODEL); $('aiMsg').textContent = `저장했습니다. 키 확인 완료(${m.display_name || m.id} 사용 가능).`; }
   catch (e) { const st = e && e.status; $('aiMsg').textContent = st === 401 ? '키가 맞지 않습니다(401). 다시 확인해 주세요.' : st === 403 ? '이 키로는 이 모델을 쓸 수 없습니다(403).' : st === 404 ? '이 키의 계정에서 모델을 찾지 못했습니다(404).' : '확인하지 못했습니다: ' + (e && e.message || e) + ' (키는 저장됨)'; }
 };
 aiBtnShow();
+
+// ── AI 검토: 평면마다 원본 선 + 계산 결과를 겹친 그림 → Claude 판단(지금은 보여 주기만) ──
+const AI_COLS = 'ABCDEFGH', AI_N = 8;
+function aiTargets() {
+  const out = [], bs = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => [i === S.bi ? S : b, i]) : [[S, -1]];
+  for (const [B, bi] of bs) {
+    if (!B.plans || !B.plans.size) continue;
+    const name = bi >= 0 ? S.bldgs[bi].name : (S.name || $('pname') && $('pname').value || '건물'), file = bi >= 0 ? S.bldgs[bi].file : S.planFileObj;
+    const o = bi >= 0 ? ovB(name) : (S.ov && S.ov.bldgs && S.ov.bldgs.length === 1 ? S.ov.bldgs[0] : null);
+    const g = new Map();
+    (B === S ? floors() : floorsB(B)).forEach(f => { const p = B.plans.get(f.planId); if (!p || p.est) return; const k = f.planId + '|' + (f.area == null ? '' : f.area); (g.get(k) || g.set(k, { planId: f.planId, area: f.area, floors: [] }).get(k)).floors.push(f.name); });
+    for (const t of g.values()) {
+      const p = B.plans.get(t.planId), sl = slabsOfB(B, t.planId, t.area), a = sl.reduce((s, q) => s + Math.abs(polyArea(q)), 0) / 1e6;
+      const ova = o && o.floors ? t.floors.map(n => [n, o.floors[n.replace(/층$/, 'F')]]).filter(x => x[1] > 0) : [];
+      out.push({ key: name + ' ' + t.floors.join('·'), bname: name, file, floors: t.floors, plan: p, slabs: sl, area: a, ova, void: !!p.void });
+    }
+  }
+  return out;
+}
+function aiLines(file, boxes) {
+  return new Promise(async (ok, no) => {
+    if (!file) { ok(null); return; }
+    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), buf = await file.arrayBuffer();
+    w.onmessage = e => { if (e.data.type === 'planlines') { w.terminate(); ok(e.data.boxes); } else if (e.data.type === 'error') { w.terminate(); no(new Error(e.data.msg)); } };
+    w.onerror = e => { w.terminate(); no(new Error(e.message || '워커 오류')); };
+    w.postMessage({ type: 'planlines', buf, name: file.name, boxes }, [buf]);
+  });
+}
+function aiDraw(t, L) {
+  const b = t.plan.box, pad = L ? L.pad : 3000; let X0 = b.x0 - pad, Y0 = b.y0 - pad, X1 = b.x1 + pad, Y1 = b.y1 + pad;
+  for (const P of t.slabs) for (const q of P) { X0 = Math.min(X0, q[0] - 1000); Y0 = Math.min(Y0, q[1] - 1000); X1 = Math.max(X1, q[0] + 1000); Y1 = Math.max(Y1, q[1] + 1000); }
+  const M = 34, W = 1568 - 2 * M, sc = W / Math.max(X1 - X0, Y1 - Y0), cw = Math.ceil((X1 - X0) * sc) + 2 * M, ch = Math.ceil((Y1 - Y0) * sc) + 2 * M;
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
+  const P = (x, y) => [M + (x - X0) * sc, M + (Y1 - y) * sc];
+  if (L) { const col = ['#bdbdbd', '#222', '#7a7a7a', '#2a9bd8']; for (const k of [0, 2, 3, 1]) { g.strokeStyle = col[k]; g.lineWidth = k === 1 ? 1.2 : 0.7; g.beginPath();
+    for (let i = 0; i < L.n; i++) { if (L.cls[i] !== k) continue; const a = P(L.seg[4 * i] + b.x0, L.seg[4 * i + 1] + b.y0), c = P(L.seg[4 * i + 2] + b.x0, L.seg[4 * i + 3] + b.y0); g.moveTo(a[0], a[1]); g.lineTo(c[0], c[1]); } g.stroke(); } }
+  const poly = (Q, fill, stroke, lw) => { g.beginPath(); Q.forEach((q, i) => { const [x, y] = P(q[0], q[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
+  for (const Q of t.slabs) poly(Q, 'rgba(255,140,0,.16)', '#ff7a00', 3);
+  const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
+  for (const r of ((t.plan.wallsX && t.plan.wallsX.rects) || [])) poly(q4(r), 'rgba(40,90,220,.45)');
+  for (const r of t.plan.walls.rects) poly(q4(r), 'rgba(220,30,30,.7)');
+  for (const c of t.plan.walls.cols || []) poly(c, 'rgba(220,30,30,.7)');
+  // 칸 표시(A~H × 1~8): AI가 위치를 칸으로 말함
+  g.strokeStyle = 'rgba(0,140,60,.45)'; g.lineWidth = 1; g.setLineDash([6, 6]); g.fillStyle = '#0a7a3a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const gw = (cw - 2 * M) / AI_N, gh = (ch - 2 * M) / AI_N;
+  for (let i = 0; i <= AI_N; i++) { g.beginPath(); g.moveTo(M + i * gw, M); g.lineTo(M + i * gw, ch - M); g.moveTo(M, M + i * gh); g.lineTo(cw - M, M + i * gh); g.stroke(); }
+  g.setLineDash([]); for (let i = 0; i < AI_N; i++) { g.fillText(AI_COLS[i], M + (i + .5) * gw, M / 2); g.fillText(AI_COLS[i], M + (i + .5) * gw, ch - M / 2); g.fillText(String(i + 1), M / 2, M + (i + .5) * gh); g.fillText(String(i + 1), cw - M / 2, M + (i + .5) * gh); }
+  return { url: cv.toDataURL('image/png'), mPerPx: 1 / sc / 1000, wM: (X1 - X0) / 1000, hM: (Y1 - Y0) / 1000 };
+}
+const AI_SCHEMA = { type: 'object', additionalProperties: false, required: ['outline', 'issues', 'summary'], properties: {
+  outline: { type: 'object', additionalProperties: false, required: ['verdict', 'note'], properties: { verdict: { type: 'string', enum: ['맞음', '일부 빠짐', '일부 넘침', '크게 다름', '판단 어려움'] }, note: { type: 'string' } } },
+  issues: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'cells', 'what', 'suggestion', 'confidence'], properties: {
+    kind: { type: 'string', enum: ['바닥 외곽 빠짐', '바닥 외곽 넘침', '바닥 밖 벽', '벽 인식 누락', '기타'] }, cells: { type: 'array', items: { type: 'string' } }, what: { type: 'string' }, suggestion: { type: 'string' }, confidence: { type: 'string', enum: ['높음', '중간', '낮음'] } } } },
+  summary: { type: 'string' } } };
+const AI_SYS = '당신은 건축 실시설계 도면을 검토하는 건축가입니다. 자동 프로그램이 DWG 평면도에서 층 바닥 외곽과 벽을 인식해 3D 매스를 만들었습니다. 원본 도면 선 위에 프로그램 결과를 겹친 그림을 보고, 결과가 도면과 맞는지 판단합니다. 그림에 보이는 근거로만 판단하고, 확실하지 않으면 confidence를 낮추고 그 이유를 적습니다. 위치는 그림 가장자리의 칸 이름(열 A~H, 행 1~8, 예: C3)으로 말합니다. 모든 문장은 한국어로 짧게 씁니다.';
+function aiPrompt(t, im) {
+  const ov = t.ova.length ? t.ova.map(([n, a]) => `${n} ${a.toFixed(1)}㎡`).join(', ') : '없음';
+  return `동: ${t.bname}\n이 평면을 쓰는 층: ${t.floors.join(', ')}${t.void ? ' (상부 오픈 표기 있음)' : ''}\n프로그램이 잡은 바닥 면적: ${t.area.toFixed(1)}㎡ / 설계개요의 같은 층 면적: ${ov}\n구조벽 ${t.plan.walls.rects.length}개, 기타 벽·판넬 ${((t.plan.wallsX && t.plan.wallsX.rects) || []).length}개\n그림 범위 약 ${im.wM.toFixed(0)}m × ${im.hM.toFixed(0)}m, 칸 하나 약 ${(im.wM / AI_N).toFixed(0)}m × ${(im.hM / AI_N).toFixed(0)}m\n\n그림 범례: 회색·검정 선 = 원본 도면(검정 = 구조벽 레이어, 하늘색 = 창호 레이어), 주황 칠과 굵은 주황 선 = 프로그램이 잡은 이 층 바닥 외곽, 빨강 = 프로그램이 인식한 구조벽, 파랑 = 인식한 기타 벽·판넬, 초록 점선 = 위치 칸.\n\n판단할 것:\n1. 주황 바닥 외곽이 이 층 건물 바깥선과 맞는가? 도면에 그려진 실내 공간인데 주황 밖에 있는 곳(빠짐), 건물이 아닌데 주황 안에 든 곳(넘침)이 있으면 칸으로 짚기. 설계개요 면적과 크게 다르면 그 이유도.\n2. 주황 바깥에 서 있는 빨강·파랑 벽이 있으면 무엇으로 보이는가(아래층 지붕 위 파라펫·옥상 설비 벽, 바닥 외곽 인식이 빠진 실내 벽, 옆 도면의 선 등).\n3. 원본에 분명한 벽인데 빨강·파랑으로 인식되지 않은 곳이 많은가(대표 위치만).\n문제가 없으면 issues는 빈 배열.`;
+}
+let aiBusy = false;
+async function aiReview(opt = {}) {
+  if (aiBusy) return; const ts = aiTargets(); if (!ts.length) { $('aiRevMsg').textContent = '먼저 도면 폴더를 연결해 3D를 세워 주세요.'; return []; }
+  const client = opt.dry ? null : await window.__aiClient(); if (!opt.dry && !client) { $('aiRevMsg').textContent = '[AI 설정]에서 API 키를 넣어 주세요.'; return []; }
+  aiBusy = true; $('aiRevGo').disabled = true; const list = $('aiRevList'); list.innerHTML = ''; S.aiRev = [];
+  try {
+    $('aiRevMsg').textContent = `평면 ${ts.length}장 그림 만드는 중…`;
+    const byFile = new Map(); ts.forEach((t, i) => { const k = t.file ? t.file.name : ''; (byFile.get(k) || byFile.set(k, { file: t.file, items: [] }).get(k)).items.push(i); });
+    const Ls = [];
+    for (const { file, items } of byFile.values()) { let r = null; try { r = await aiLines(file, items.map(i => ({ id: i, ...ts[i].plan.box }))); } catch (e) { r = null; } items.forEach(i => { Ls[i] = r ? r.find(x => x.id === i) : null; }); }
+    const cards = ts.map((t, i) => { const im = aiDraw(t, Ls[i]); const d = document.createElement('div'); d.className = 'it'; d.innerHTML = `<img alt="${esc(t.key)} 겹친 그림" src="${im.url}"><div class="tx"><b>${esc(t.key)}</b> · 바닥 ${t.area.toFixed(0)}㎡${t.ova.length ? ' (개요 ' + t.ova.map(x => x[0] + ' ' + x[1].toFixed(0) + '㎡').join(', ') + ')' : ''}${Ls[i] ? '' : ' · 원본 선 없음(평면 파일을 다시 읽지 못함)'}<div class="r">${opt.dry ? '그림만 만듦' : '대기 중'}</div></div>`;
+      const img = d.querySelector('img'); img.onclick = () => { img.classList.toggle('big'); d.classList.toggle('bigw'); }; list.appendChild(d); return { t, im, d }; });
+    if (opt.dry) { $('aiRevMsg').textContent = `그림 ${cards.length}장(AI 호출 안 함)`; return cards.map(c => ({ key: c.t.key, url: c.im.url })); }
+    let done = 0, cost = 0; const run = async c => {
+      const r = c.d.querySelector('.r'); r.textContent = 'Claude가 보는 중…';
+      try {
+        const res = await client.beta.messages.create({ model: AI_MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'high', format: { type: 'json_schema', schema: AI_SCHEMA } }, system: AI_SYS,
+          messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: c.im.url.split(',')[1] } }, { type: 'text', text: aiPrompt(c.t, c.im) }] }] });
+        const usd = (res.usage.input_tokens || 0) * 4e-6 + (res.usage.output_tokens || 0) * 20e-6; cost += usd;
+        if (res.stop_reason === 'refusal') { r.textContent = '답을 받지 못했습니다(거절).'; return; }
+        const tx = res.content.filter(b => b.type === 'text').map(b => b.text).join(''); const j = JSON.parse(tx); S.aiRev.push({ key: c.t.key, ...j });
+        r.innerHTML = `<div><b>외곽: ${esc(j.outline.verdict)}</b> — ${esc(j.outline.note)}</div>${j.issues.length ? '<ul>' + j.issues.map(x => `<li><b>${esc(x.kind)}</b> [${esc(x.cells.join(', '))}] ${esc(x.what)} → ${esc(x.suggestion)} <span class="hint">(확신 ${esc(x.confidence)})</span></li>`).join('') + '</ul>' : '<div>짚은 문제 없음</div>'}<div class="hint">${esc(j.summary)} · 토큰 ${res.usage.input_tokens}/${res.usage.output_tokens} · 약 $${usd.toFixed(3)}</div>`;
+      } catch (e) { r.textContent = '실패: ' + (e && e.status ? e.status + ' ' : '') + (e && e.message || e); }
+      done++; $('aiRevMsg').textContent = `${done}/${cards.length}장 · 지금까지 약 $${cost.toFixed(2)}`;
+    };
+    const q = cards.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await run(q.shift()); }));
+    $('aiRevMsg').textContent = `끝 · ${cards.length}장 · 약 $${cost.toFixed(2)} (참고용 판단이며 결과는 바꾸지 않았습니다)`;
+  } finally { aiBusy = false; $('aiRevGo').disabled = false; }
+}
+window.__aiReview = aiReview;
+$('aiRun').onclick = () => { const d = $('aiRev'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); if (!aiKey()) $('aiRevMsg').textContent = '[AI 설정]에서 API 키를 먼저 넣어 주세요.'; };
+$('aiRevClose').onclick = () => $('aiRev').close();
+$('aiRevGo').onclick = () => aiReview();
 $('guideOk').onclick = () => { try { if ($('guideSkip').checked) localStorage.setItem('jeonin3d.skipGuide', '1'); } catch (e) { } $('guide').close(); pickDir(); };
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
 $('fLevel').onchange = e => openFile(e.target.files[0], 'level');
@@ -1808,7 +1903,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못하고, 외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
-    <li>[AI 설정]: AI 검토(준비 중)에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다.</li>
+    <li>[AI 설정]: [AI 검토]에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다. [AI 검토]는 평면마다 원본 선 위에 계산 결과를 겹친 그림을 Claude가 보고 바닥 외곽 빠짐·넘침, 바닥 밖 벽, 인식 못 한 벽을 칸(A1~H8)으로 짚습니다. 지금은 보여 주기만 하고 결과는 바꾸지 않습니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" id="helpClose" class="pri">닫기</button></div>
 </dialog>
@@ -1820,6 +1915,12 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <p style="font-size:13px;margin:8px 0 0">모델: <code>claude-opus-5-5</code></p>
   <p id="aiMsg" class="hint" style="margin:8px 0 0" role="status"></p>
   <div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px"><button type="button" id="aiClear">키 지우기</button><button type="button" id="aiTest">저장하고 확인</button><button type="button" id="aiClose" class="pri">닫기</button></div>
+</dialog>
+<dialog id="aiRev" aria-labelledby="aiRevT">
+  <div class="row" style="align-items:center;gap:8px"><h3 id="aiRevT" style="margin:0;flex:1">AI 검토</h3><button type="button" id="aiRevGo" class="pri">검토 시작</button><button type="button" id="aiRevClose">닫기</button></div>
+  <p class="hint" style="margin:6px 0 0">층 평면마다 원본 선(회색·검정, 창호는 하늘색) 위에 계산 결과(바닥 외곽 주황, 구조벽 빨강, 기타 벽 파랑)를 겹친 그림을 Claude(<code>claude-opus-5-5</code>)가 보고 판단합니다. 지금은 짚어 주기만 하고 결과를 바꾸지 않습니다. 평면 1장에 수십 초, 약 $0.05~0.1.</p>
+  <p id="aiRevMsg" class="hint" style="margin:6px 0 0" role="status"></p>
+  <div id="aiRevList"></div>
 </dialog>
 <dialog id="guide" aria-labelledby="guideT">
   <h3 id="guideT">폴더에 이런 도면이 있는지 확인해 주세요</h3>
