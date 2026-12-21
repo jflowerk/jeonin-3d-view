@@ -141,7 +141,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
       <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다. 도면 근거 없이 추정한 매스(옥탑 추정 등)는 따로 묶이고 '추정 매스' 태그·주황 재질이 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
       <p>· <b>.dae</b> [파일] → [가져오기]로 엽니다. 웹판 스케치업이나 다른 3D 프로그램용이며 단위는 mm입니다.</p>
-      <p>· <b>.ifc</b> Pascal·레빗·아키캐드 같은 BIM 프로그램에서 엽니다(IFC4). 층마다 구조벽·내벽·기둥·바닥·지붕으로 나뉘고, 추정 매스에는 '추정' 속성이 붙습니다.</p>
+      <p>· <b>.ifc</b> Pascal·레빗·아키캐드 같은 BIM 프로그램에서 엽니다(IFC4). 층마다 구조벽·내벽·기둥·바닥·지붕·외피(유리는 반투명 커튼월)로 나뉘고, 여러 동은 모든 동이 배치도 위치대로 한 파일에 들어갑니다. 추정 매스와 근거 없이 추정한 외피에는 '추정' 속성이 붙습니다.</p>
       <p><b>작업 저장 (.json)</b> 이 사이트의 [저장한 작업 열기]로 다시 여는 파일입니다. 층 구성과 고친 값이 들어 있고 원본 도면은 들어가지 않습니다.</p>
     </div></details></span><button id="toPropTop" hidden style="margin-left:10px;background:#fff;color:#1240e0;border:0;font-weight:700;min-height:34px;padding:4px 14px;border-radius:8px;white-space:nowrap">도면 장표·3D 조감으로 보내기 →</button></header>
 <div class="prog" id="prog"></div>
@@ -975,8 +975,20 @@ function makeFiles() {
   const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(S.plans.get(r.f.planId) || {}).est }));
   const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
   const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
-  const ifc = C.buildIfc(fl, S.plans, slabT, o, title, roofs);
-  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n[IFC] Pascal·레빗·아키캐드 등 BIM 프로그램에서 열기(IFC4, 층·벽·기둥·바닥·지붕, 단위 mm)\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
+  // IFC: 여러 동이면 모든 동을 배치도 위치대로 한 파일에, 외피(유리·근거 없어 벽으로 추정한 구간)까지
+  const ifcB = (B, bi) => {
+    const bfl = B === S ? fl : floorsB(B), bo = originB(B);
+    const fd = bfl.map(f => { const p = B.plans.get(f.planId), sl = slabsOfB(B, f.planId, f.area); let glass = [], wall = [], estGlass = false;
+      try { const fr = C.facadeRuns(p, sl), g = fr.infer === 'glass' && !isBase(f); glass = g ? fr.glass.concat(fr.blank) : fr.glass; wall = g ? [] : fr.blank; estGlass = g && fr.blank.length > 0; } catch (e) { }
+      return { slabs: sl, glass, wall, estGlass }; });
+    const rfs = roofsOfB(B, bfl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(B.plans.get(r.f.planId) || {}).est }));
+    let pos = null; const pl = bi >= 0 && S.bldgs[bi].place;
+    if (pl && S.SO) { const c = Math.cos(pl.rot), sn = Math.sin(pl.rot); pos = { x: c * bo[0] - sn * bo[1] + pl.tx - S.SO[0], y: sn * bo[0] + c * bo[1] + pl.ty - S.SO[1], rot: pl.rot }; }
+    return { name: bi >= 0 ? S.bldgs[bi].name : title, floors: bfl, plans: B.plans, origin: bo, roofs: rfs, fd, pos };
+  };
+  const ifcList = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => [i === S.bi ? S : b, i]).filter(([B]) => B.plans && B.plans.size).map(([B, i]) => ifcB(B, i)) : [ifcB(S, -1)];
+  const ifc = C.buildIfc(ifcList, slabT, title);
+  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n[IFC] Pascal·레빗·아키캐드 등 BIM 프로그램에서 열기(IFC4, 층·벽·기둥·바닥·지붕·외피, 단위 mm${ifcList.length > 1 ? `, ${ifcList.length}개 동 모두 배치도 위치대로` : ''}). 외피: 창호 근거 유리=커튼월(반투명), 근거 없어 추정한 외벽·유리는 속성 'JEONIN_근거'에 '외피 추정'\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
   return { rb, dae, ifc, readme, title };
 }
 $('dlZip').onclick = async () => {
@@ -1771,7 +1783,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <h4>3. 3D 확인·고치기</h4>
   <p>층 구성 표에서 층 이름·평면·반복·층고를 바로 고칩니다. 여러 동이면 동을 눌러 바꿉니다. 주황 반투명 + 점선 + '(추정)' 이름표는 도면에 평면이 없어 설계개요 면적으로 추정한 매스입니다. [대지]·[지붕]·단면 버튼으로 보기를 바꿉니다. 대지 경계·부지 레벨·대지 안 구성·건물 위치 항목의 [배치도에서 보기]를 누르면 원본 배치도 선 위에 찾은 근거를 겹쳐 보여 줍니다.</p>
   <h4>4. 내보내기</h4>
-  <p>[스케치업 파일 받기]: .rb(스케치업 Ruby 콘솔에서 load)·.dae(가져오기)·.ifc(Pascal·레빗 등 BIM 프로그램). [작업 저장]: 고친 값까지 .json으로 저장하고 [저장한 작업 열기]로 이어서 합니다. 원본 도면은 들어가지 않습니다.</p>
+  <p>[스케치업 파일 받기]: .rb(스케치업 Ruby 콘솔에서 load)·.dae(가져오기)·.ifc(Pascal·레빗 등 BIM 프로그램. 외피 포함, 여러 동은 모든 동을 배치대로). [작업 저장]: 고친 값까지 .json으로 저장하고 [저장한 작업 열기]로 이어서 합니다. 원본 도면은 들어가지 않습니다.</p>
   <h4>알아 둘 것</h4>
   <ul>
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>

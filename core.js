@@ -884,19 +884,21 @@ ${nodes}</visual_scene></library_visual_scenes>
 // IFC4(STEP 글자 파일): Pascal·레빗·아키캐드 등에서 여는 BIM 형식. 층 = IfcBuildingStorey, 벽 = IfcWall, 기둥 = IfcColumn,
 // 바닥 = IfcSlab(FLOOR), 지붕 = IfcSlab(ROOF), 지하 천장 = IfcSlab(BASESLAB 아님 → FLOOR). 모두 다각형을 세운 형상(IfcExtrudedAreaSolid), 단위 mm
 // 추정 매스(평면 est·roofs[].est): 이름 뒤 '(추정)' + 속성 묶음 'JEONIN_근거'의 '추정'=참 + '추정 매스' 표현 레이어
-export function buildIfc(floors, plans, slabT, origin, title, roofs = []) {
-  const ox = origin[0], oy = origin[1];
+// IFC4 글자 파일. blds: 동마다 { name, floors, plans, origin, roofs, fd, pos }
+//   fd[i]: i번째 층의 { slabs(3D와 같은 바닥 외곽), glass(유리 구간), wall(근거 없어 벽으로 추정한 구간), est(구간 전부 추정) } — 평면 좌표(shift 전)
+//   pos: 배치도 위치 { x, y, rot } (mm·라디안, 전체 원점 기준). 단일 동은 생략
+export function buildIfc(blds, slabT, title) {
   const L = []; let n = 0;
   const add = t => { L.push(`#${++n}=${t};`); return `#${n}`; };
   // STEP 문자열: ASCII 밖 글자는 \X2\hhhh\X0\ 로
   const str = t => "'" + String(t).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]+/g, m => '\\X2\\' + [...m].map(c => { const u = c.codePointAt(0); return u > 0xffff ? [0xd800 + ((u - 0x10000) >> 10), 0xdc00 + ((u - 0x10000) & 0x3ff)].map(v => v.toString(16).toUpperCase().padStart(4, '0')).join('') : u.toString(16).toUpperCase().padStart(4, '0'); }).join('') + '\\X0\\') + "'";
   const num = v => { const r = Math.round(v * 10) / 10; const t = String(r); return /[.e]/i.test(t) ? t : t + '.'; };
+  const fx = v => { const t = String(+v.toFixed(6)); return /[.e]/i.test(t) ? t : t + '.'; };
   // 22자 GlobalId(IFC base64). 제목에서 씨앗을 만들어 같은 입력이면 같은 id
   const A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
   let seed = 2166136261; for (const c of String(title)) seed = Math.imul(seed ^ c.codePointAt(0), 16777619) >>> 0;
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0); };
   const gid = () => { let g = A64[rnd() % 4]; for (let i = 1; i < 22; i++) g += A64[rnd() % 64]; return str(g); };
-  const isEst = id => !!(plans.get(id) || {}).est;
 
   const O = add('IFCCARTESIANPOINT((0.,0.,0.))'), DZ = add('IFCDIRECTION((0.,0.,1.))'), DX = add('IFCDIRECTION((1.,0.,0.))');
   const AX0 = add(`IFCAXIS2PLACEMENT3D(${O},${DZ},${DX})`);
@@ -906,53 +908,77 @@ export function buildIfc(floors, plans, slabT, origin, title, roofs = []) {
   const UA = add(`IFCUNITASSIGNMENT((${U1},${U2},${U3},${U4}))`);
   const PROJ = add(`IFCPROJECT(${gid()},$,${str(title)},${str('도면→3D 매스')},$,$,$,(${CTX}),${UA})`);
   const PS = add(`IFCLOCALPLACEMENT($,${AX0})`), SITE = add(`IFCSITE(${gid()},$,${str('대지')},$,$,${PS},$,$,.ELEMENT.,$,$,$,$,$)`);
-  const PB = add(`IFCLOCALPLACEMENT(${PS},${AX0})`), BLD = add(`IFCBUILDING(${gid()},$,${str(title)},$,$,${PB},$,$,.ELEMENT.,$,$,$)`);
-  add(`IFCRELAGGREGATES(${gid()},$,$,$,${PROJ},(${SITE}))`); add(`IFCRELAGGREGATES(${gid()},$,$,$,${SITE},(${BLD}))`);
+  add(`IFCRELAGGREGATES(${gid()},$,$,$,${PROJ},(${SITE}))`);
+  // 색: 유리(반투명 하늘색), 추정(반투명 주황) — 사이트 3D와 같은 뜻
+  const style = (nm, r, g, b, tr) => add(`IFCSURFACESTYLE(${str(nm)},.BOTH.,(${add(`IFCSURFACESTYLERENDERING(${add(`IFCCOLOURRGB($,${fx(r)},${fx(g)},${fx(b)})`)},${fx(tr)},$,$,$,$,$,$,.NOTDEFINED.)`)}))`);
+  let stG = null, stE = null;
+  const sty = (item, k) => { if (k === 'g') { stG = stG || style('유리', .62, .8, .92, .6); add(`IFCSTYLEDITEM(${item},(${stG}),$)`); } else if (k === 'e') { stE = stE || style('추정 매스', .95, .71, .43, .5); add(`IFCSTYLEDITEM(${item},(${stE}),$)`); } };
 
   const prof = P => { const pts = P.map(q => add(`IFCCARTESIANPOINT((${num(q[0])},${num(q[1])}))`)); return add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE((${pts.join(',')},${pts[0]}))`)})`); };
   const axAt = {}; const ax = z => axAt[z] || (axAt[z] = add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((0.,0.,${num(z)}))`)},${DZ},${DX})`));
   const area = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
-  const estReps = [], estEls = [];
-  // P: 다각형(이미 원점 기준 mm), z0: 형상 바닥(배치 기준 높이), h: 두께
-  const solid = (P, z0, h, est) => {
+  const estReps = [], estEls = [], facEls = [];
+  // P: 다각형(동 원점 기준 mm), z0: 형상 바닥(층 기준 높이), h: 두께, k: 색('g' 유리, 'e' 추정)
+  const solid = (P, z0, h, k, est) => {
     if (!P || P.length < 3 || Math.abs(area(P)) < 100 || h <= 0) return null;
-    const rep = add(`IFCSHAPEREPRESENTATION(${BODY},'Body','SweptSolid',(${add(`IFCEXTRUDEDAREASOLID(${prof(P)},${ax(z0)},${DZ},${num(h)})`)}))`);
+    const so = add(`IFCEXTRUDEDAREASOLID(${prof(P)},${ax(z0)},${DZ},${num(h)})`); sty(so, est ? 'e' : k);
+    const rep = add(`IFCSHAPEREPRESENTATION(${BODY},'Body','SweptSolid',(${so}))`);
     if (est) estReps.push(rep);
     return add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
   };
-  const storeys = [], byName = new Map();
-  for (const f of floors) {
-    const est = isEst(f.planId), nm = f.name + (est ? '(추정)' : '');
-    const pl = add(`IFCLOCALPLACEMENT(${PB},${ax(f.z)})`);
-    const st = add(`IFCBUILDINGSTOREY(${gid()},$,${str(nm)},$,$,${pl},$,$,.ELEMENT.,${num(f.z)})`);
-    storeys.push(st); const rec = { st, pl, els: [] }; byName.set(f.name, rec);
-    const p = plans.get(f.planId); if (!p) continue;
-    const dx = p.shift.dx - ox, dy = p.shift.dy - oy, mv = P => P.map(q => [q[0] + dx, q[1] + dy]);
-    const el = (kind, P, z0, h, i) => { const sh = solid(mv(P), z0, h, est); if (!sh) return;
-      const name = str(`${kind} ${nm} ${i + 1}`);
-      const e = add(kind === '구조벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.SOLIDWALL.)` : kind === '내벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.PARTITIONING.)` : kind === '기둥' ? `IFCCOLUMN(${gid()},$,${name},$,$,${pl},${sh},$,.COLUMN.)` : `IFCSLAB(${gid()},$,${name},$,$,${pl},${sh},$,.FLOOR.)`);
-      rec.els.push(e); if (est) estEls.push(e); };
-    const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
-    p.walls.rects.forEach((r, i) => el('구조벽', q4(r), slabT, f.h - slabT, i));
-    ((p.wallsX && p.wallsX.rects) || []).forEach((r, i) => el('내벽', q4(r), slabT, f.h - slabT, i));
-    p.walls.cols.forEach((c, i) => el('기둥', c, slabT, f.h - slabT, i));
-    p.slabs.forEach((P, i) => el('바닥', P, 0, slabT, i));
+  // 외피 구간(선분) → 두께 t인 얇은 사각형(선 가운데)
+  const band = (r, t) => { const [ax0, ay0, bx0, by0] = r, Ln = Math.hypot(bx0 - ax0, by0 - ay0); if (Ln < 1) return null; const nx = -(by0 - ay0) / Ln * t / 2, ny = (bx0 - ax0) / Ln * t / 2; return [[ax0 - nx, ay0 - ny], [bx0 - nx, by0 - ny], [bx0 + nx, by0 + ny], [ax0 + nx, ay0 + ny]]; };
+
+  const bldEls = [];
+  for (const B of blds) {
+    const { floors, plans } = B, ox = B.origin[0], oy = B.origin[1], pos = B.pos || { x: 0, y: 0, rot: 0 };
+    const isEst = id => !!(plans.get(id) || {}).est;
+    const BP = add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${num(pos.x)},${num(pos.y)},0.))`)},${DZ},${pos.rot ? add(`IFCDIRECTION((${fx(Math.cos(pos.rot))},${fx(Math.sin(pos.rot))},0.))`) : DX})`);
+    const PB = add(`IFCLOCALPLACEMENT(${PS},${BP})`), BLD = add(`IFCBUILDING(${gid()},$,${str(B.name || title)},$,$,${PB},$,$,.ELEMENT.,$,$,$)`);
+    bldEls.push(BLD);
+    const storeys = [], byName = new Map();
+    floors.forEach((f, fi) => {
+      const est = isEst(f.planId), nm = f.name + (est ? '(추정)' : ''), fd = (B.fd && B.fd[fi]) || {};
+      const pl = add(`IFCLOCALPLACEMENT(${PB},${ax(f.z)})`);
+      const st = add(`IFCBUILDINGSTOREY(${gid()},$,${str(nm)},$,$,${pl},$,$,.ELEMENT.,${num(f.z)})`);
+      storeys.push(st); const rec = { st, pl, els: [] }; byName.set(f.name, rec);
+      const p = plans.get(f.planId); if (!p) return;
+      const dx = p.shift.dx - ox, dy = p.shift.dy - oy, mv = P => P.map(q => [q[0] + dx, q[1] + dy]);
+      const el = (kind, P, z0, h, i, k) => { const sh = solid(mv(P), z0, h, k, est); if (!sh) return;
+        const name = str(`${kind} ${nm} ${i + 1}`);
+        const e = add(kind === '구조벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.SOLIDWALL.)` : kind === '내벽' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.PARTITIONING.)` : kind === '외벽(추정)' ? `IFCWALL(${gid()},$,${name},$,$,${pl},${sh},$,.NOTDEFINED.)` : kind === '유리' ? `IFCCURTAINWALL(${gid()},$,${name},$,$,${pl},${sh},$,.NOTDEFINED.)` : kind === '기둥' ? `IFCCOLUMN(${gid()},$,${name},$,$,${pl},${sh},$,.COLUMN.)` : `IFCSLAB(${gid()},$,${name},$,$,${pl},${sh},$,.FLOOR.)`);
+        rec.els.push(e); if (est) estEls.push(e); else if (kind === '외벽(추정)' || (kind === '유리' && fd.estGlass)) facEls.push(e); };
+      const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
+      p.walls.rects.forEach((r, i) => el('구조벽', q4(r), slabT, f.h - slabT, i));
+      ((p.wallsX && p.wallsX.rects) || []).forEach((r, i) => el('내벽', q4(r), slabT, f.h - slabT, i));
+      p.walls.cols.forEach((c, i) => el('기둥', c, slabT, f.h - slabT, i));
+      (fd.slabs || p.slabs).forEach((P, i) => el('바닥', P, 0, slabT, i));
+      // 외피: 창호 근거 유리 / 근거 없어 많은 쪽 재료로 추정한 구간(유리면 fd.estGlass, 벽이면 wall)
+      (fd.glass || []).forEach((r, i) => { const P = band(r, 80); if (P) el('유리', P, slabT, f.h - slabT, i, 'g'); });
+      (fd.wall || []).forEach((r, i) => { const P = band(r, 200); if (P) el('외벽(추정)', P, slabT, f.h - slabT, i); });
+    });
+    // 지붕·지하 천장 판: 좌표는 이미 동 원점 기준, z는 절대 높이 → 그 층 배치 기준으로 바꿈
+    for (const rf of B.roofs || []) {
+      const rec = byName.get(rf.name) || byName.values().next().value; if (!rec) continue;
+      const f = floors.find(x => x.name === rf.name), z0 = rf.z - (f ? f.z : 0);
+      rf.parts.forEach((P, i) => { const sh = solid(P, z0, rf.t, null, rf.est); if (!sh) return;
+        const e = add(`IFCSLAB(${gid()},$,${str(`${rf.kind || '지붕'} ${rf.name}${rf.est ? '(추정)' : ''} ${i + 1}`)},$,$,${rec.pl},${sh},$,${(rf.kind || '지붕') === '지붕' ? '.ROOF.' : '.FLOOR.'})`);
+        rec.els.push(e); if (rf.est) estEls.push(e); });
+    }
+    if (storeys.length) add(`IFCRELAGGREGATES(${gid()},$,$,$,${BLD},(${storeys.join(',')}))`);
+    for (const rec of byName.values()) if (rec.els.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid()},$,$,$,(${rec.els.join(',')}),${rec.st})`);
   }
-  // 지붕·지하 천장 판: 좌표는 이미 원점 기준, z는 절대 높이 → 그 층 배치 기준으로 바꿈
-  for (const rf of roofs) {
-    const rec = byName.get(rf.name) || byName.values().next().value; if (!rec) continue;
-    const f = floors.find(x => x.name === rf.name), z0 = rf.z - (f ? f.z : 0);
-    rf.parts.forEach((P, i) => { const sh = solid(P, z0, rf.t, rf.est); if (!sh) return;
-      const e = add(`IFCSLAB(${gid()},$,${str(`${rf.kind || '지붕'} ${rf.name}${rf.est ? '(추정)' : ''} ${i + 1}`)},$,$,${rec.pl},${sh},$,${(rf.kind || '지붕') === '지붕' ? '.ROOF.' : '.FLOOR.'})`);
-      rec.els.push(e); if (rf.est) estEls.push(e); });
-  }
-  if (storeys.length) add(`IFCRELAGGREGATES(${gid()},$,$,$,${BLD},(${storeys.join(',')}))`);
-  for (const rec of byName.values()) if (rec.els.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${gid()},$,$,$,(${rec.els.join(',')}),${rec.st})`);
+  if (bldEls.length) add(`IFCRELAGGREGATES(${gid()},$,$,$,${SITE},(${bldEls.join(',')}))`);
   if (estEls.length) {
     const pv = add(`IFCPROPERTYSINGLEVALUE(${str('추정')},${str('도면에 평면이 없어 설계개요 면적 등으로 추정한 매스')},IFCBOOLEAN(.T.),$)`);
     const pset = add(`IFCPROPERTYSET(${gid()},$,${str('JEONIN_근거')},$,(${pv}))`);
     add(`IFCRELDEFINESBYPROPERTIES(${gid()},$,$,$,(${estEls.join(',')}),${pset})`);
     add(`IFCPRESENTATIONLAYERASSIGNMENT(${str('추정 매스')},$,(${estReps.join(',')}),$)`);
+  }
+  if (facEls.length) {
+    const pv = add(`IFCPROPERTYSINGLEVALUE(${str('외피 추정')},${str('벽도 창호 선도 없는 외곽 구간: 같은 평면에서 많은 쪽 재료로 추정')},IFCBOOLEAN(.T.),$)`);
+    const pset = add(`IFCPROPERTYSET(${gid()},$,${str('JEONIN_근거')},$,(${pv}))`);
+    add(`IFCRELDEFINESBYPROPERTIES(${gid()},$,$,$,(${facEls.join(',')}),${pset})`);
   }
   const ts = new Date().toISOString().slice(0, 19);
   return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\nFILE_NAME(${str(title + '.ifc')},'${ts}',(''),(''),'jeonin-3d-view','jeonin-3d-view','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${L.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
