@@ -86,7 +86,7 @@ sum.seconds = Math.round((Date.now() - t0) / 1000); sum.pageErrors = errors;
 // 화면처럼 한눈에
 const ICON = { ok: '✓', warn: '⚠', bad: '✕', wait: '○' };
 console.log(`\n${sum.status} · ${sum.seconds}초${errors.length ? ` · 페이지 오류 ${errors.length}건` : ''}`);
-sum.checklist.forEach((c, i) => console.log(`${ICON[c.st] || c.st} ${i + 1}. ${c.title} — ${c.detail}`));
+sum.checklist.forEach((c, i) => console.log(`${ICON[c.st] || c.st} ${i + 1}. ${c.title}${c.result ? ' — ' + c.result : ''}\n     근거: ${c.detail}`));
 for (const b of sum.buildings) {
   console.log(`· ${b.name} 층별 바닥: ` + b.floors.map(f => `${f.name} ${f.slab ?? '?'}㎡`).join(' · '));
   for (const n of b.notes || []) console.log(`  ${n}`);
