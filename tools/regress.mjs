@@ -4,6 +4,7 @@
 //   node tools/regress.mjs <도면 폴더> --save            기준 저장  → regress-results/<폴더이름>.json
 //   node tools/regress.mjs <도면 폴더>                   기준과 비교 (다르면 종료 코드 1)
 //   옵션: --out <파일>  결과 파일 직접 지정 · --show  브라우저 창을 띄워 봄 · --timeout <초> (기본 600)
+//         --zip <파일>  끝난 뒤 [스케치업 파일 받기] zip(.rb·.dae·.ifc)을 이 파일로 저장
 //         --no-shot  그림을 저장하지 않음(기본은 결과 파일 옆에 3D 전체와 지하층 수평 단면 그림을 PNG로 저장)
 import { chromium } from 'playwright';
 import http from 'node:http';
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), flag = k => args.includes(k), opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const dir = args.find((a, i) => !a.startsWith('--') && !['--out', '--timeout'].includes(args[i - 1]));
+const dir = args.find((a, i) => !a.startsWith('--') && !['--out', '--timeout', '--zip'].includes(args[i - 1]));
 if (!dir || !fs.existsSync(dir)) { console.log('사용법: node tools/regress.mjs <도면 폴더> [--save] [--out 파일] [--show]'); process.exit(2); }
 const out = opt('--out') || path.join(ROOT, 'regress-results', path.basename(path.resolve(dir)) + '.json');
 const timeout = (+opt('--timeout') || 600) * 1000;
@@ -38,7 +39,7 @@ const url = `http://127.0.0.1:${srv.address().port}/index.html`;
 
 const t0 = Date.now();
 const browser = await chromium.launch({ headless: !flag('--show') });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
 const errors = []; page.on('pageerror', e => errors.push(e.message));
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => typeof window.__summary === 'function');
@@ -78,6 +79,13 @@ if (sum && !flag('--no-shot')) {
       await page.evaluate(() => document.querySelector('#secbar [data-sec="off"]').click());
     }
   } catch (e) { console.log('그림 저장 실패: ' + e.message); }
+}
+if (sum && opt('--zip')) {
+  try {
+    const zf = path.resolve(opt('--zip')); fs.mkdirSync(path.dirname(zf), { recursive: true });
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dlZip')]); await dl.saveAs(zf);
+    console.log('스케치업·IFC zip 저장: ' + zf);
+  } catch (e) { console.log('zip 저장 실패: ' + e.message); }
 }
 await browser.close(); srv.close();
 if (!sum) { console.log('시간 안에 끝나지 않았습니다(--timeout으로 늘릴 수 있음). 마지막 상태: ' + (last ? JSON.parse(last).status : '')); process.exit(3); }

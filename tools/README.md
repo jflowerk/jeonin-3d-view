@@ -45,9 +45,10 @@ node tools/regress.mjs "D:/도면/현장A"
 (Pascal 웹 서비스의 IFC 가져오기는 로그인이 필요하고, 올린 파일을 서버에 남깁니다.)
 
 1. 처음 한 번: 이 폴더에서 `npm install` (변환기 `@pascal-app/ifc-converter`, `web-ifc`, `esbuild`가 함께 깔림)
-2. 변환: `node tools/ifc2pascal.mjs "받은파일.ifc"` → 같은 폴더에 `받은파일.pascal.json`
-3. 편집기 실행: `npx @pascal-app/cli editor` (Node 22.13 이상. Pascal은 macOS에서만 확인했다고 밝힘)
-4. 편집기에서 새 프로젝트 → Settings → Save and load → **Load build** → json 고르기 → Ready to import 확인 → **Replace current scene**
+2. IFC 받기: 사이트에서 [스케치업 파일 받기], 또는 회귀 도구에 `--zip <파일>`을 붙이면 끝난 뒤 같은 zip을 저장
+3. 변환: `node tools/ifc2pascal.mjs "받은파일.zip"` (zip 안의 .ifc를 바로 씀, .ifc를 줘도 됨) → 같은 폴더에 `받은파일.pascal.json`
+4. 편집기 실행: `npx @pascal-app/cli editor` (Node 22.13 이상. Pascal은 macOS에서만 확인했다고 밝힘)
+5. 편집기에서 새 프로젝트 → Settings → Save and load → **Load build** → json 고르기 → Ready to import 확인 → **Replace current scene**
 
 알아 둘 것
 - 구조벽·내벽은 대부분 Pascal 벽으로 들어오고, 얇고 짧은 조각은 '모양만 가져온 것(편집 불가)'으로 들어옵니다.
