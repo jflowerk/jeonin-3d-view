@@ -914,7 +914,8 @@ export function buildIfc(blds, slabT, title) {
   let stG = null, stE = null;
   const sty = (item, k) => { if (k === 'g') { stG = stG || style('유리', .62, .8, .92, .6); add(`IFCSTYLEDITEM(${item},(${stG}),$)`); } else if (k === 'e') { stE = stE || style('추정 매스', .95, .71, .43, .5); add(`IFCSTYLEDITEM(${item},(${stE}),$)`); } };
 
-  const prof = P => { const pts = P.map(q => add(`IFCCARTESIANPOINT((${num(q[0])},${num(q[1])}))`)); return add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE((${pts.join(',')},${pts[0]}))`)})`); };
+  // 단면은 반시계 방향으로(시계 방향이면 압출 면이 뒤집혀 Pascal 등에서 검게 보임)
+  const prof = P => { if (area(P) < 0) P = P.slice().reverse(); const pts = P.map(q => add(`IFCCARTESIANPOINT((${num(q[0])},${num(q[1])}))`)); return add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE((${pts.join(',')},${pts[0]}))`)})`); };
   const axAt = {}; const ax = z => axAt[z] || (axAt[z] = add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((0.,0.,${num(z)}))`)},${DZ},${DX})`));
   const area = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
   const estReps = [], estEls = [], facEls = [];
@@ -942,6 +943,8 @@ export function buildIfc(blds, slabT, title) {
       const pl = add(`IFCLOCALPLACEMENT(${PB},${ax(f.z)})`);
       const st = add(`IFCBUILDINGSTOREY(${gid()},$,${str(nm)},$,$,${pl},$,$,.ELEMENT.,${num(f.z)})`);
       storeys.push(st); const rec = { st, pl, els: [] }; byName.set(f.name, rec);
+      // 층고(표준 Qto GrossHeight): Pascal 등은 맨 위층 층고를 이것으로 정함(없으면 2.5m로 보고 지붕이 층 밖으로 나감)
+      add(`IFCRELDEFINESBYPROPERTIES(${gid()},$,$,$,(${st}),${add(`IFCELEMENTQUANTITY(${gid()},$,'Qto_BuildingStoreyBaseQuantities',$,$,(${add(`IFCQUANTITYLENGTH('GrossHeight',$,$,${num(f.h)},$)`)}))`)})`);
       const p = plans.get(f.planId); if (!p) return;
       const dx = p.shift.dx - ox, dy = p.shift.dy - oy, mv = P => P.map(q => [q[0] + dx, q[1] + dy]);
       const el = (kind, P, z0, h, i, k) => { const sh = solid(mv(P), z0, h, k, est); if (!sh) return;

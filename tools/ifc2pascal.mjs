@@ -36,4 +36,7 @@ try {
   const t = {}; for (const n of Object.values(scene.nodes)) t[n.type] = (t[n.type] || 0) + 1;
   console.log(`완료 ${((Date.now() - t0) / 1000).toFixed(0)}초 → ${out}`);
   console.log(`층 ${t.level || 0} · 벽 ${t.wall || 0} · 바닥판 ${t.slab || 0} · 기둥 ${t.column || 0} · 모양만 가져온 것(편집 불가) ${t['imported-mesh'] || 0}`);
+  // 동별 층(층고)과 층마다 지붕 수: 화면에서 빠진 것이 있을 때 원인 찾기용(이름·숫자만)
+  const N = scene.nodes, kids = id => Object.values(N).filter(x => x.parentId === id);
+  for (const b of Object.values(N).filter(x => x.type === 'building')) console.log(`· ${b.name}: ` + kids(b.id).filter(x => x.type === 'level').map(l => { const r = kids(l.id).filter(x => /지붕|ROOF/i.test(x.name + (x.metadata && x.metadata.predefinedType))).length; return `${l.name} ${(+l.height).toFixed(1)}m${r ? ` 지붕${r}` : ''}`; }).join(' · '));
 } finally { try { fs.unlinkSync(tmp); } catch (e) { } }
