@@ -23,7 +23,7 @@ header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
 header .sub{opacity:.8;font-size:13px}
 #expBar{display:flex;gap:6px;align-items:center;position:relative}#expBar[hidden]{display:none}
 #expBar button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#expBar button:hover{background:rgba(255,255,255,.14)}#expBar #dlZip{background:#fff;color:var(--cob);border-color:#fff;font-weight:600}
-#helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#helpBtn:hover{background:rgba(255,255,255,.14)}
+#aiBtn,#helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#aiBtn:hover,#helpBtn:hover{background:rgba(255,255,255,.14)}
 #site2d{border:1px solid var(--line);border-radius:12px;padding:0;width:min(1100px,calc(100% - 24px));height:min(820px,calc(100% - 24px));background:var(--bg);color:var(--ink)}
 #site2d::backdrop{background:rgba(10,20,40,.35)}
 #site2d .bar{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
@@ -45,16 +45,16 @@ label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
 #sampleNote:empty{display:none}
 #dirBtn{width:100%;min-height:48px;font-size:15px;font-weight:600}
-:is(#guide,#help){border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
-:is(#guide,#help)::backdrop{background:rgba(10,20,40,.35)}
-:is(#guide,#help) h3{margin:0 0 6px;font-size:17px}
-:is(#guide,#help) table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
-:is(#guide,#help) th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
-:is(#guide,#help) td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+:is(#guide,#help,#ai){border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+:is(#guide,#help,#ai)::backdrop{background:rgba(10,20,40,.35)}
+:is(#guide,#help,#ai) h3{margin:0 0 6px;font-size:17px}
+:is(#guide,#help,#ai) table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+:is(#guide,#help,#ai) th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+:is(#guide,#help,#ai) td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 #guide .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}
 #guide .t1{background:var(--cob);color:#fff}#guide .t2{background:var(--zone);color:var(--cobi);border:1px solid var(--cobi)}#guide .t3{background:var(--zone);color:var(--mut);border:1px solid var(--line)}
-:is(#guide,#help) ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
-:is(#guide,#help) code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
+:is(#guide,#help,#ai) ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+:is(#guide,#help,#ai) code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
 select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
 button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
 button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
@@ -136,7 +136,7 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><button id="helpBtn" type="button" title="처음 쓰는 분을 위한 짧은 안내">사용 안내</button><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><button id="helpBtn" type="button" title="처음 쓰는 분을 위한 짧은 안내">사용 안내</button><button id="aiBtn" type="button" title="AI 검토에 쓸 Anthropic API 키 넣기">AI 설정</button><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
       <p><b>스케치업 파일 받기 (.zip)</b> 스케치업에서 여는 3D 매스입니다. 압축을 풀면 두 파일이 있습니다.</p>
       <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다. 도면 근거 없이 추정한 매스(옥탑 추정 등)는 따로 묶이고 '추정 매스' 태그·주황 재질이 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
@@ -325,6 +325,24 @@ $('dirBtn').onclick = () => { let skip = false; try { skip = localStorage.getIte
 $('guideNo').onclick = () => $('guide').close();
 $('helpBtn').onclick = () => { const d = $('help'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); };
 $('helpClose').onclick = () => $('help').close();
+// AI 설정: 키는 sessionStorage(기본) 또는 localStorage(기억 선택)에만. 요청은 브라우저에서 api.anthropic.com으로 직접
+const AI_MODEL = 'claude-opus-5-5', AI_K = 'jeonin.aiKey';
+const aiKey = () => sessionStorage.getItem(AI_K) || localStorage.getItem(AI_K) || '';
+const aiBtnShow = () => { $('aiBtn').textContent = aiKey() ? 'AI 설정 ✓' : 'AI 설정'; };
+let aiSdk = null;
+window.__aiClient = async () => { const k = aiKey(); if (!k) return null; aiSdk = aiSdk || (await import('./lib/anthropic/sdk.js')).default; return new aiSdk({ apiKey: k, dangerouslyAllowBrowser: true }); };
+window.__aiModel = AI_MODEL;
+$('aiBtn').onclick = () => { $('aiKey').value = aiKey(); $('aiRemember').checked = !!localStorage.getItem(AI_K); $('aiMsg').textContent = aiKey() ? '키가 들어 있습니다.' : ''; const d = $('ai'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); };
+$('aiClose').onclick = () => $('ai').close();
+$('aiClear').onclick = () => { sessionStorage.removeItem(AI_K); localStorage.removeItem(AI_K); $('aiKey').value = ''; $('aiMsg').textContent = '키를 지웠습니다.'; aiBtnShow(); };
+$('aiTest').onclick = async () => {
+  const k = $('aiKey').value.trim(); if (!k) { $('aiMsg').textContent = '키를 넣어 주세요.'; return; }
+  sessionStorage.removeItem(AI_K); localStorage.removeItem(AI_K); ($('aiRemember').checked ? localStorage : sessionStorage).setItem(AI_K, k); aiBtnShow();
+  $('aiMsg').textContent = '확인 중…';
+  try { const c = await window.__aiClient(); const m = await c.models.retrieve(AI_MODEL); $('aiMsg').textContent = `저장했습니다. 키 확인 완료(${m.display_name || m.id} 사용 가능).`; }
+  catch (e) { const st = e && e.status; $('aiMsg').textContent = st === 401 ? '키가 맞지 않습니다(401). 다시 확인해 주세요.' : st === 403 ? '이 키로는 이 모델을 쓸 수 없습니다(403).' : st === 404 ? '이 키의 계정에서 모델을 찾지 못했습니다(404).' : '확인하지 못했습니다: ' + (e && e.message || e) + ' (키는 저장됨)'; }
+};
+aiBtnShow();
 $('guideOk').onclick = () => { try { if ($('guideSkip').checked) localStorage.setItem('jeonin3d.skipGuide', '1'); } catch (e) { } $('guide').close(); pickDir(); };
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
 $('fLevel').onchange = e => openFile(e.target.files[0], 'level');
@@ -1790,8 +1808,18 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못하고, 외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
+    <li>[AI 설정]: AI 검토(준비 중)에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" id="helpClose" class="pri">닫기</button></div>
+</dialog>
+<dialog id="ai" aria-labelledby="aiT">
+  <h3 id="aiT">AI 설정</h3>
+  <p class="hint" style="margin:0">AI 검토(도면과 계산 결과를 겹친 그림을 Claude가 보고 틀리거나 빠진 곳을 짚음)에 쓰는 Anthropic API 키입니다. 키는 이 브라우저에만 두고, 요청은 Anthropic API(api.anthropic.com)로만 직접 보냅니다. 사용료는 키의 계정에 청구됩니다.</p>
+  <label style="display:block;margin-top:12px;font-size:13px">API 키<input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." style="display:block;width:100%;margin-top:4px;font-family:monospace"></label>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px"><input id="aiRemember" type="checkbox"> 이 브라우저에 기억(끄면 탭을 닫을 때 지움)</label>
+  <p style="font-size:13px;margin:8px 0 0">모델: <code>claude-opus-5-5</code></p>
+  <p id="aiMsg" class="hint" style="margin:8px 0 0" role="status"></p>
+  <div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px"><button type="button" id="aiClear">키 지우기</button><button type="button" id="aiTest">저장하고 확인</button><button type="button" id="aiClose" class="pri">닫기</button></div>
 </dialog>
 <dialog id="guide" aria-labelledby="guideT">
   <h3 id="guideT">폴더에 이런 도면이 있는지 확인해 주세요</h3>

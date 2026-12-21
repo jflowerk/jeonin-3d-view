@@ -57,6 +57,7 @@
   - 체크리스트 항목은 4번째 값으로 버튼을 달 수 있음(`.chkAct`). 여러 동 높이 ⚠에 [공통 층고 ○m 적용]: 사용자가 눌러야 적용(`S.comUser`), 적용 뒤에도 근거가 아니므로 ⚠ 유지
   - [배치도에서 보기](`openSite2d`, `#site2d`): 워커가 대지 둘레 배치도 선을 추려(25만 개까지, 300mm 미만 빼고) `site` 메시지의 `bg`로 보냄 → 캔버스에 대지 경계·맞춘 건물 외곽(`placedPts`)·부속시설·부지·연결통로·레벨(부지 레벨에 쓴 것 빨강/뺀 것 회색)을 겹침. 체크리스트 버튼(`siteBtn`). 원본 2D 뷰어(mlightcad cad-viewer)는 22MB·three 0.186·DWG 두 번 읽기라 쓰지 않음
   - 3D [대지]: 배치도 대지 경계와 대지 안 레벨 표기(`siteMap`: 단일 동은 `S.place1`을 거꾸로, 여러 동은 `S.SO` 기준). 단면 범위(`SEC.bb`)에는 넣지 않고 [전체 보기]만 대지까지 맞춤
+  - [AI 설정](`#ai`): Anthropic API 키(sessionStorage 기본, [기억]이면 localStorage `jeonin.aiKey`), `window.__aiClient()`(SDK `lib/anthropic/sdk.js`: @anthropic-ai/sdk 1.23.0을 esbuild로 브라우저용 한 파일로 묶음, `dangerouslyAllowBrowser`), 모델 `claude-opus-5-5`. [저장하고 확인]은 `models.retrieve`로 키만 확인(토큰 비용 없음). AI 검토 자체는 다음 단계
   - 작업 저장·열기: `__exportState(true)` / `__loadState`
   - 폴더 역할 나누기: `roleScore`, `__openDwgSet`
   - 입면도·마감도면(`readDocs`, 따로 워커): 글자만 펼침(`flattenBlock(..., { textOnly: true })`)
