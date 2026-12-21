@@ -23,6 +23,8 @@ header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:-.01em}
 header .sub{opacity:.8;font-size:13px}
 #expBar{display:flex;gap:6px;align-items:center;position:relative}#expBar[hidden]{display:none}
 #expBar button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#expBar button:hover{background:rgba(255,255,255,.14)}#expBar #dlZip{background:#fff;color:var(--cob);border-color:#fff;font-weight:600}
+#helpBtn{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);min-height:32px;padding:4px 12px;font-size:13px}#helpBtn:hover{background:rgba(255,255,255,.14)}
+#help h4{margin:14px 0 2px;font-size:14px}#help p{margin:4px 0;font-size:13px;line-height:1.65}#help table td{white-space:normal}#help table td:first-child{white-space:nowrap}
 #expHelp summary{list-style:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:50%;width:28px;height:28px;display:grid;place-items:center;font-size:13px}#expHelp summary::-webkit-details-marker{display:none}
 #expHelp .pop{position:absolute;right:0;top:40px;width:360px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:13px;z-index:20}#expHelp .pop p{margin:8px 0 0}
 #status{margin-left:auto;font-size:13px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:6px;max-width:100%}
@@ -37,16 +39,16 @@ label.file input{display:none}
 label.file.small{padding:8px;font-size:13px}
 #sampleNote:empty{display:none}
 #dirBtn{width:100%;min-height:48px;font-size:15px;font-weight:600}
-#guide{border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
-#guide::backdrop{background:rgba(10,20,40,.35)}
-#guide h3{margin:0 0 6px;font-size:17px}
-#guide table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
-#guide th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
-#guide td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+:is(#guide,#help){border:1px solid var(--line);border-radius:12px;padding:18px 22px;max-width:820px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+:is(#guide,#help)::backdrop{background:rgba(10,20,40,.35)}
+:is(#guide,#help) h3{margin:0 0 6px;font-size:17px}
+:is(#guide,#help) table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+:is(#guide,#help) th{font-weight:500;color:var(--mut);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+:is(#guide,#help) td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 #guide .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap}
 #guide .t1{background:var(--cob);color:#fff}#guide .t2{background:var(--zone);color:var(--cobi);border:1px solid var(--cobi)}#guide .t3{background:var(--zone);color:var(--mut);border:1px solid var(--line)}
-#guide ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
-#guide code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
+:is(#guide,#help) ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+:is(#guide,#help) code{font-size:12px;background:var(--zone);padding:0 4px;border-radius:4px}
 select,input[type=number],input[type=text]{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px;width:100%}
 button{font:inherit;font-size:14px;padding:8px 12px;border-radius:7px;border:1px solid var(--cobi);background:var(--bg);color:var(--cobi);cursor:pointer;min-height:38px}
 button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
@@ -128,9 +130,9 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--zone);padding:8px;borde
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/"}}</script>
 </head>
 <body>
-<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
+<header><h1>도면 → 3D 매스</h1><span class="sub">도면은 브라우저 안에서만 읽습니다</span><button id="helpBtn" type="button" title="처음 쓰는 분을 위한 짧은 안내">사용 안내</button><span id="status">도면 폴더를 연결해 주세요</span><span id="expBar" hidden><button id="dlZip" title="스케치업에서 여는 3D 매스 파일(.rb·.dae)을 zip으로 받습니다">스케치업 파일 받기</button><button id="dlState" title="이 사이트에서 다시 여는 작업 파일(.json): 층 구성·체크리스트에서 고친 값까지 저장합니다. 원본 도면은 들어가지 않습니다">작업 저장</button><details id="expHelp"><summary title="받는 파일 설명">?</summary><div class="pop"><b>받는 파일</b>
       <p><b>스케치업 파일 받기 (.zip)</b> 스케치업에서 여는 3D 매스입니다. 압축을 풀면 두 파일이 있습니다.</p>
-      <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다.</p>
+      <p>· <b>.rb (권장)</b> 스케치업 데스크톱 [창] → [Ruby 콘솔]에 아래처럼 입력하면 층마다 컴포넌트로 그려집니다. '매스_벽', '매스_슬래브' 태그가 붙습니다. 도면 근거 없이 추정한 매스(옥탑 추정 등)는 따로 묶이고 '추정 매스' 태그·주황 재질이 붙습니다.</p>
       <pre>load 'C:/Users/이름/Downloads/파일이름.rb'</pre>
       <p>· <b>.dae</b> [파일] → [가져오기]로 엽니다. 웹판 스케치업이나 다른 3D 프로그램용이며 단위는 mm입니다.</p>
       <p><b>작업 저장 (.json)</b> 이 사이트의 [저장한 작업 열기]로 다시 여는 파일입니다. 층 구성과 고친 값이 들어 있고 원본 도면은 들어가지 않습니다.</p>
@@ -314,6 +316,8 @@ const pickDir = () => $('fDir').click();
 $('dirBtn').onclick = () => { let skip = false; try { skip = localStorage.getItem('jeonin3d.skipGuide') === '1'; } catch (e) { }
   if (skip || !$('guide').showModal) pickDir(); else { $('guideSkip').checked = false; $('guide').showModal(); } };
 $('guideNo').onclick = () => $('guide').close();
+$('helpBtn').onclick = () => { const d = $('help'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); };
+$('helpClose').onclick = () => $('help').close();
 $('guideOk').onclick = () => { try { if ($('guideSkip').checked) localStorage.setItem('jeonin3d.skipGuide', '1'); } catch (e) { } $('guide').close(); pickDir(); };
 $('fState').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const st = JSON.parse(await f.text()); if (!st || !st.plans) throw new Error('3D 매스 작업 파일이 아닙니다'); await window.__loadState(st, st.name || f.name.replace(/\.json$/i, '')); } catch (er) { status('작업 파일을 열지 못했습니다: ' + er.message); } e.target.value = ''; };
 $('fLevel').onchange = e => openFile(e.target.files[0], 'level');
@@ -1674,6 +1678,34 @@ window.__S = S; window.__reArea = () => { rowsFromArea(); renderRows(); updateSc
 window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT.JXfromDWG(x); };
 }
 </script>
+<dialog id="help" aria-labelledby="helpT">
+  <h3 id="helpT">사용 안내</h3>
+  <p class="hint" style="margin:0">DWG 도면 폴더를 읽어 층별 3D 매스를 세우고, 무엇을 도면에서 읽었고 무엇을 추정했는지 체크리스트로 보여 줍니다. 도면은 이 브라우저 안에서만 읽고 서버로 보내지 않습니다.</p>
+  <h4>1. 도면 폴더 연결</h4>
+  <p>[도면 폴더 연결] → 필요한 도면 확인 → 폴더 선택. 평면도만 있어도 되고, 설계개요·배치도·단면도·면적표가 있을수록 추정이 줄어듭니다. 역할이 틀리게 나뉜 파일은 목록에서 바꾸고 [이 구성으로 다시 읽기]를 누릅니다.</p>
+  <h4>2. 체크리스트를 위에서부터</h4>
+  <p>큰 것(도면 구성·대지)부터 작은 것(높이·외피) 순서입니다. 제목 줄의 짧은 문구가 결과이고, 아래 작은 글씨가 근거입니다.</p>
+  <table>
+    <tbody>
+      <tr><td style="width:44px;color:#1f9d6a">✓ 판독</td><td>도면에서 읽었고 설계개요와 맞음. 근거는 접혀 있어 눌러야 보입니다.</td></tr>
+      <tr><td style="color:#c77700">⚠ 추정</td><td>자료가 없거나 개요와 차이가 있어 추정한 값. 무엇을 가정했는지 근거에 적혀 있습니다. 버튼이 붙으면(예: [공통 층고 ○m 적용]) 눌러야만 적용됩니다.</td></tr>
+      <tr><td style="color:#d2462f">✕ 실패</td><td>찾지 못함. 빠진 도면을 폴더에 넣고 다시 읽거나, 해당 값을 직접 고칩니다.</td></tr>
+      <tr><td style="color:var(--mut)">○ 대기</td><td>아직 읽는 중</td></tr>
+    </tbody>
+  </table>
+  <h4>3. 3D 확인·고치기</h4>
+  <p>층 구성 표에서 층 이름·평면·반복·층고를 바로 고칩니다. 여러 동이면 동을 눌러 바꿉니다. 주황 반투명 + 점선 + '(추정)' 이름표는 도면에 평면이 없어 설계개요 면적으로 추정한 매스입니다. [대지]·[지붕]·단면 버튼으로 보기를 바꿉니다.</p>
+  <h4>4. 내보내기</h4>
+  <p>[스케치업 파일 받기]: .rb(스케치업 Ruby 콘솔에서 load)·.dae(가져오기). [작업 저장]: 고친 값까지 .json으로 저장하고 [저장한 작업 열기]로 이어서 합니다. 원본 도면은 들어가지 않습니다.</p>
+  <h4>알아 둘 것</h4>
+  <ul>
+    <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
+    <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
+    <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
+    <li>PDF는 읽지 못하고, 외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
+  </ul>
+  <div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" id="helpClose" class="pri">닫기</button></div>
+</dialog>
 <dialog id="guide" aria-labelledby="guideT">
   <h3 id="guideT">폴더에 이런 도면이 있는지 확인해 주세요</h3>
   <p class="hint" style="margin:0">폴더 안의 DWG·DXF를 모두 읽고(하위 폴더 포함), 파일 이름으로 역할을 나눕니다. 빠진 도면이 있으면 그 항목은 추정값으로 채우고 체크리스트에 표시합니다.</p>
