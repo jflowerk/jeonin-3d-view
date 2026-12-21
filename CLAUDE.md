@@ -40,7 +40,7 @@
 ## 구조 요약
 
 - `worker.js`
-  - DWG 읽기(libredwg WASM), 레이어 분류, 평면 묶음(cluster) 찾기
+  - DWG 읽기(libredwg-web 0.9.16 WASM: npm `@mlightcad/libredwg-web`의 dist·wasm 그대로. 0.9.10 이전판은 DXF 한글 글자가 깨졌음), 레이어 분류, 평면 묶음(cluster) 찾기
   - 평면마다 벽·외곽선·실 구획 계산 → `built` 메시지
   - 설계개요(`overview`), 배치도(`site`) 처리
 - `core.js`: 순수 계산 함수들. 주요 진입점은 아래와 같습니다.

@@ -41,7 +41,7 @@ DWG 평면도를 층별로 세워 3D 매스를 만들고, 스케치업으로 내
 | `index.html` | 화면, 체크리스트, 3D(three.js), 내보내기 |
 | `core.js` | 도면 해석 엔진: 레이어 분류, 벽·외곽선·층 묶음·배치도 맞춤·설계개요·대지 분석·외피 판단 |
 | `worker.js` | 웹 워커: DWG 읽기(libredwg WASM)와 무거운 계산 |
-| `lib/wasm`, `lib/dist` | [libredwg-web](https://github.com/mlightcad/libredwg-web) (GPL-3.0) |
+| `lib/wasm`, `lib/dist` | [libredwg-web](https://github.com/mlightcad/libredwg-web) 0.9.16 (GPL-3.0) |
 | `lib/three` | [three.js](https://threejs.org) r170 (MIT) |
 | `lib/clipper` | [Javascript Clipper](https://sourceforge.net/projects/jsclipper/) 6.4.2 (`clipper-lib`, Boost Software License) — 다각형 합치기·빼기·오프셋 |
 
