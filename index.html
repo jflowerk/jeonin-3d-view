@@ -387,7 +387,7 @@ function aiDraw(t, L) {
   const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
   for (const r of ((t.plan.wallsX && t.plan.wallsX.rects) || [])) poly(q4(r), 'rgba(40,90,220,.45)');
   for (const r of t.plan.walls.rects) poly(q4(r), 'rgba(220,30,30,.7)');
-  for (const c of t.plan.walls.cols || []) poly(c, 'rgba(220,30,30,.7)');
+  for (const c of (t.plan.walls.cols || []).concat((t.plan.wallsX && t.plan.wallsX.cols) || [])) poly(c, 'rgba(220,30,30,.7)');
   // 칸 표시(A~H × 1~8): AI가 위치를 칸으로 말함
   g.strokeStyle = 'rgba(0,140,60,.45)'; g.lineWidth = 1; g.setLineDash([6, 6]); g.fillStyle = '#0a7a3a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const gw = (cw - 2 * M) / AI_N, gh = (ch - 2 * M) / AI_N;
@@ -1159,7 +1159,7 @@ window.__exportState = (full) => {
   // 평면: 3D에 필요한 벽·바닥 + (full이면) 상부 오픈·조각 합침·그리드 등 판단에 쓴 값까지. 무거운 실 구획·조각은 뺀다
   const slimPlan = p => { const o = full ? { ...p } : { id: p.id, box: p.box, R: p.R, shift: p.shift, titles: p.titles || [], ...(p.est ? { est: true } : {}) };
     for (const k of Object.keys(o)) if (o[k] && (ArrayBuffer.isView(o[k]) || o[k] instanceof Map || o[k] instanceof Set)) delete o[k];
-    o.walls = { rects: ((p.walls && p.walls.rects) || []).map(r => r.map(R)), cols: ((p.walls && p.walls.cols) || []).map(RP) }; o.wallsX = { rects: ((p.wallsX && p.wallsX.rects) || []).map(r => r.map(R)), cols: [] }; o.slabs = (p.slabs || []).map(RP); o.rooms = []; return o; };
+    o.walls = { rects: ((p.walls && p.walls.rects) || []).map(r => r.map(R)), cols: ((p.walls && p.walls.cols) || []).map(RP) }; o.wallsX = { rects: ((p.wallsX && p.wallsX.rects) || []).map(r => r.map(R)), cols: ((p.wallsX && p.wallsX.cols) || []).map(RP) }; o.slabs = (p.slabs || []).map(RP); o.rooms = []; return o; };
   const slimPlans = P => [...P.values()].map(slimPlan);
   const slimArea = A => A ? { name: A.name, groups: A.groups.map(g => ({ title: g.title, lo: g.lo, hi: g.hi, plan: g.plan, outline: g.outline, pieces: [] })) } : null;
   const st = { view: true, name: S.name, ref: S.ref, typH: S.typH, layers: [], clusters: S.clusters.map(c => ({ id: c.id, box: c.box })),
@@ -1661,7 +1661,7 @@ function rowsFromTitles() {
     const id = r.parts.join('+'), m = { id, titles: ps[0].titles, void: ps.some(p => p.void), parts: r.parts, R: ps[0].R, grid: ps[0].grid, gridN: ps[0].gridN, rooms: [], shift: { dx: 0, dy: 0, how: '조각 합침' },
       box: { x0: Math.min(...ps.map(p => p.box.x0 + p.shift.dx)), y0: Math.min(...ps.map(p => p.box.y0 + p.shift.dy)), x1: Math.max(...ps.map(p => p.box.x1 + p.shift.dx)), y1: Math.max(...ps.map(p => p.box.y1 + p.shift.dy)) },
       walls: { rects: ps.flatMap(p => p.walls.rects.map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: ps.flatMap(p => (p.walls.cols || []).map(P => sh(p, P))) },
-      wallsX: { rects: ps.flatMap(p => ((p.wallsX && p.wallsX.rects) || []).map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: [] },
+      wallsX: { rects: ps.flatMap(p => ((p.wallsX && p.wallsX.rects) || []).map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: ps.flatMap(p => ((p.wallsX && p.wallsX.cols) || []).map(P => sh(p, P))) },
       openPts: ps.every(p => Array.isArray(p.openPts)) ? ps.flatMap(p => p.openPts.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx))) : undefined,
       slabs: ps.flatMap(p => p.slabs.map(P => sh(p, P))) };
     S.plans.set(id, m); r.plan = id;

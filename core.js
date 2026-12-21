@@ -311,10 +311,12 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
     const ar = Math.abs(area(p));
     if (ar > 2e4 && ar < 4e6) cols.push(simplifyRing(p));
   }
-  // 한 면이 빠진 기둥(ㄷ: 선 3개, 네 번째 면은 벽에 붙거나 안 그림·DEFPOINTS). 두 다리 간격이 tmax를 넘으면(큰 기둥) 짝짓기로 못 잡으므로 사각으로 닫아 기둥으로
+  // 한 면이 빠진 기둥(ㄷ: 선 3개, 네 번째 면은 벽에 붙거나 안 그림·DEFPOINTS). 두 다리 간격이 tmax를 넘으면(큰 기둥) 짝짓기로 못 잡으므로 사각으로 닫아 colsX로
+  // colsX는 3D·내보내기 표시용(워커가 wallsX.cols로 옮김). 외곽선·실 구획·외피 계산에는 넣지 않음(현장 B 지하 외곽·지붕이 흔들린 것 확인)
+  const colsX = [];
   if (opt.openCols !== false) {
     const q = v => Math.round(v / 5), K = (x, y) => q(x) + ',' + q(y), ends = new Map(), sh = [];
-    L.forEach((l, i) => { const len = Math.hypot(l[2]-l[0], l[3]-l[1]); if (len < 150 || len > 1500) return; sh.push(i); for (const k of [K(l[0], l[1]), K(l[2], l[3])]) (ends.get(k) || ends.set(k, []).get(k)).push(i); });
+    L.forEach((l, i) => { const len = Math.hypot(l[2]-l[0], l[3]-l[1]); if (len < 150 || len > 2000) return; sh.push(i); for (const k of [K(l[0], l[1]), K(l[2], l[3])]) (ends.get(k) || ends.set(k, []).get(k)).push(i); });
     const deg = k => (ends.get(k) || []).length;
     const inQ = (p, Q) => { let s = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const [xi, yi] = Q[i], [xj, yj] = Q[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) s = !s; } return s; };
     const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]], done = new Set();
@@ -327,10 +329,10 @@ export function detectWalls(flat, box, wallIds, opt = {}) {
       const Q = [a, c, f2, f1], ar = lv * l1; if (ar < 2e4 || ar > 4e6) continue;
       const m = [(a[0]+c[0]+f1[0]+f2[0])/4, (a[1]+c[1]+f1[1]+f2[1])/4], dk = K(...m); if (done.has(dk)) continue; done.add(dk);
       if (rects.some(r => inQ(m, q4(r))) || cols.some(p => inQ(m, p))) continue;
-      cols.push(Q);
+      colsX.push(Q);
     }
   }
-  return { rects, cols, extra: extra.filter((_, i) => !seen.has(exKey[i])) };
+  return { rects, cols, colsX, extra: extra.filter((_, i) => !seen.has(exKey[i])) };
 }
 
 function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i++) { const a = p[i], b = p[(i+1) % n]; s += a[0]*b[1] - b[0]*a[1]; } return s / 2; }
@@ -759,6 +761,7 @@ export function planMesh(plan, height, slabT) {
   const walls = [], slabs = [];
   const { dx, dy } = plan.shift;
   for (const r of plan.walls.rects.concat((plan.wallsX && plan.wallsX.rects) || [])) prism(walls, [[r[0],r[1]],[r[2],r[3]],[r[4],r[5]],[r[6],r[7]]], slabT, height, dx, dy);
+  for (const c of (plan.wallsX && plan.wallsX.cols) || []) prism(walls, c, slabT, height, dx, dy);
   for (const c of plan.walls.cols) prism(walls, c, slabT, height, dx, dy);
   for (const f of plan.slabs) prism(slabs, f, 0, slabT, dx, dy);
   return { walls: Float32Array.from(walls), slabs: Float32Array.from(slabs) };
@@ -818,7 +821,7 @@ export function buildRuby(floors, plans, slabT, origin, title, roofs = []) {
   for (const [k, d] of defs) {
     const p = plans.get(d.planId); const dx = p.shift.dx - ox, dy = p.shift.dy - oy;
     const W = p.walls.rects.concat((p.wallsX && p.wallsX.rects) || []).map(q => `[[${r(q[0]+dx)},${r(q[1]+dy)}],[${r(q[2]+dx)},${r(q[3]+dy)}],[${r(q[4]+dx)},${r(q[5]+dy)}],[${r(q[6]+dx)},${r(q[7]+dy)}]]`)
-      .concat(p.walls.cols.map(c => '[' + c.map(q => `[${r(q[0]+dx)},${r(q[1]+dy)}]`).join(',') + ']'));
+      .concat(p.walls.cols.concat((p.wallsX && p.wallsX.cols) || []).map(c => '[' + c.map(q => `[${r(q[0]+dx)},${r(q[1]+dy)}]`).join(',') + ']'));
     const SL = p.slabs.map(f => '[' + f.map(q => `[${r(q[0]+dx)},${r(q[1]+dy)}]`).join(',') + ']');
     s += `    d = m.definitions.add(${JSON.stringify(d.planId + ' 층고' + (d.h/1000).toFixed(2) + 'm')})\n`;
     const e = isEst(d.planId);
@@ -973,6 +976,7 @@ export function buildIfc(blds, slabT, title) {
       const q4 = r => [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]], [r[6], r[7]]];
       p.walls.rects.forEach((r, i) => el('구조벽', q4(r), slabT, f.h - slabT, i));
       ((p.wallsX && p.wallsX.rects) || []).forEach((r, i) => el('내벽', q4(r), slabT, f.h - slabT, i));
+      ((p.wallsX && p.wallsX.cols) || []).forEach((c, i) => el('기둥', c, slabT, f.h - slabT, p.walls.cols.length + i));
       p.walls.cols.forEach((c, i) => el('기둥', c, slabT, f.h - slabT, i));
       (fd.slabs || p.slabs).forEach((P, i) => el('바닥', P, 0, slabT, i));
       // 외피: 창호 근거 유리 / 근거 없어 많은 쪽 재료로 추정한 구간(유리면 fd.estGlass, 벽이면 wall)
