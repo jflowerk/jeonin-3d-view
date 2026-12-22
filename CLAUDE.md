@@ -47,7 +47,7 @@
 - `core.js`: 순수 계산 함수들. 주요 진입점은 아래와 같습니다.
   - `classifyLayer`: struct / wall / panel / core / open / grid / etc
   - `detectClusters`, `detectWalls`, `footprintBest`(+`envelopeWalls`, `orthoClean`)
-  - `alignPlans`(그리드 기호 맞춤), `parseOverview`(설계개요 표·대지위치·공사명)
+  - `alignPlans`(그리드 기호 맞춤), `parseOverview`(설계개요 표·대지위치·공사명). 대지면적 칸이 여러 줄(총사업부지·도로공제·실사용대지면적)이면 실사용 → 대지면적 순, 면적 값에서 층·평·% 붙은 숫자는 뺌
   - `placeOnSite`(배치도에 동 놓기), `siteAnalyze`(대지 경계·부속동·부지·레벨·연결통로), `northOf`
   - `facadeRuns` / `glassRuns`, `buildRuby` / `buildDae` / `buildIfc`(IFC4 글자 파일 직접 작성, 의존 없음: 층=IfcBuildingStorey, 구조벽=IfcWall SOLIDWALL, 내벽·판넬=PARTITIONING, 바닥·지붕=IfcSlab FLOOR/ROOF, 외피는 3D와 같은 `facadeRuns` 결과로 유리=IfcCurtainWall(80mm·반투명 색)·근거 없어 벽으로 추정=IfcWall(200mm, 외곽선 가운데), 바닥은 3D와 같은 `slabsOfB`. 여러 동은 동마다 IfcBuilding을 배치도 위치(`S.SO` 기준, 회전 포함)에 둠(스케치업 파일은 지금 고른 동만). 추정은 속성 'JEONIN_근거'·레이어 '추정 매스'·주황 색, 추정 매스는 외곽 둘레가 벽으로 들어가 상자 모양. 층마다 층고를 표준 수량 `Qto_BuildingStoreyBaseQuantities.GrossHeight`로 넣음(없으면 Pascal이 맨 위층을 2.5m로 봄), 단면은 반시계 방향으로 맞춤. Pascal은 벽 끝이 안 맞는 곳에 'Not joined' 표시를 띄움(보기에는 영향 없음). 검증은 web-ifc·`@pascal-app/ifc-converter`로 함. 현장 B는 Pascal에서 구조벽 대부분이 벽으로, 얇고 짧은 내벽 조각은 메시로 들어오고 변환 약 5분)
   - `roofParts`(층 천장 = 이 층 바닥 − 위층 바닥. 지하층에도 적용, 맨 위 지하층은 [지하 천장]), `polyUnion` / `polyDiff` / `polyIntersect` / `polyOffset`: 다각형 연산은 `lib/clipper`(clipper-lib 6.4.2)를 씁니다. clipper2-js 1.2.4는 오프셋 결과가 틀려 쓰지 않습니다.

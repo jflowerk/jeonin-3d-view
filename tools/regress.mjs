@@ -70,14 +70,14 @@ if (sum && !flag('--no-shot')) {
   const view = page.locator('#viewer');
   try {
     await page.evaluate(() => { document.querySelector('#secbar [data-sec="off"]').click(); });
-    await page.waitForTimeout(800); await view.screenshot({ path: stem + '-3d.png' }); shots.push(stem + '-3d.png');
+    await page.waitForTimeout(800); await view.screenshot({ path: stem + '-3d.png', timeout: 120000 }); shots.push(stem + '-3d.png');
     const fl = await page.evaluate(() => [...document.querySelectorAll('#secFloor option')].map((o, i) => ({ i, name: o.textContent.split(' · ')[0] })));
     const base = fl.filter(f => /^B\d|지하/i.test(f.name.trim()));
     if (base.length) {
       await page.evaluate(() => document.querySelector('#secbar [data-sec="h"]').click());
       for (const f of base) {
         await page.evaluate(i => { const s = document.getElementById('secFloor'); s.value = String(i); s.dispatchEvent(new Event('change')); document.getElementById('secFace').click(); }, f.i);
-        await page.waitForTimeout(800); const fn = `${stem}-${safe(f.name.trim())}.png`; await view.screenshot({ path: fn }); shots.push(fn);
+        await page.waitForTimeout(800); const fn = `${stem}-${safe(f.name.trim())}.png`; await view.screenshot({ path: fn, timeout: 120000 }); shots.push(fn);
       }
       await page.evaluate(() => document.querySelector('#secbar [data-sec="off"]').click());
     }

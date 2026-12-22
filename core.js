@@ -1699,10 +1699,14 @@ export function parseOverview(flat) {
   sheets.sort((p, q) => rank(q) - rank(p));
   const sh = sheets[0], N = sh.near;
   // 항목 → 같은 줄(±0.6m) 오른쪽 가장 가까운 숫자
-  const right = (re) => { const k = N.find(t => re.test(t.s)); if (!k) return null; const c = N.filter(t => t !== k && t.x > k.x && Math.abs(t.y - k.y) < 600 && numOf(t.s) != null && !/^\(/.test(t.s)).sort((p, q) => p.x - q.x)[0]; return c ? { v: numOf(c.s), t: c.t, k } : null; };
+  const right = (re, area, k0) => { const k = k0 || N.find(t => re.test(t.s)); if (!k) return null; const c = N.filter(t => t !== k && t.x > k.x && Math.abs(t.y - k.y) < 600 && numOf(t.s) != null && !/^\(/.test(t.s) && !(area && /층|평|%/.test(t.s))).sort((p, q) => p.x - q.x)[0]; return c ? { v: numOf(c.s), t: c.t, k } : null; };
   const ov = { sheet: sh.title || '개요', sheets: sheets.map(s => s.title || '개요') };
   const g = (k, re) => { const r = right(re); if (r) ov[k] = r.v; };
-  g('site', /^대지면적/); g('bldgArea', /^건축면적/); g('gfa', /^연면적$/); g('bcr', /^건폐율|^계획$/);
+  // 대지면적 칸이 여러 줄(총사업부지면적·도로공제면적·실사용대지면적)로 나뉘면 실사용대지면적 줄 → 대지면적 → 그 밖 순으로 읽음
+  { const k = N.find(t => /^대지면적/.test(t.s)), subs = k ? N.filter(t => t !== k && t.x > k.x && t.x - k.x < 10000 && Math.abs(t.y - k.y) < 2500 && /대지면적|부지면적/.test(t.s)) : [];
+    const pick = subs.find(t => /실사용|실대지/.test(t.s)) || subs.find(t => /^대지면적$/.test(t.s));
+    const r = (pick && right(null, true, pick)) || right(/^대지면적/, true) || subs.map(t => right(null, true, t)).find(Boolean); if (r) ov.site = r.v; }
+  g('bldgArea', /^건축면적/); g('gfa', /^연면적$/); g('bcr', /^건폐율|^계획$/);
   { const k = N.find(t => /^건폐율/.test(t.s)); if (k) { const c = N.filter(t => /%/.test(t.s) && Math.abs(t.y - k.y) < 1500 && t.x > k.x).sort((p, q) => Math.abs(p.y - k.y + 500) - Math.abs(q.y - k.y + 500))[0]; if (c) ov.bcr = numOf(c.s); } }
   { const k = N.find(t => /^용적률$/.test(t.s)); if (k) { const c = N.filter(t => /%/.test(t.s) && Math.abs(t.y - k.y) < 1500 && t.x > k.x).sort((p, q) => Math.abs(p.y - k.y + 500) - Math.abs(q.y - k.y + 500))[0]; if (c) ov.far = numOf(c.s); } }
   // 규모: '규모'·'건축물의 규모' 오른쪽 같은 줄. '지하 2층'·'지상 13층'이 칸으로 나뉘어 있으면 합쳐 읽음
