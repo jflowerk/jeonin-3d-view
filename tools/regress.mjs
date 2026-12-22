@@ -40,7 +40,8 @@ const url = `http://127.0.0.1:${srv.address().port}/index.html`;
 const t0 = Date.now();
 const browser = await chromium.launch({ headless: !flag('--show') });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
-const errors = []; page.on('pageerror', e => errors.push(e.message));
+const errors = []; page.on('pageerror', e => { errors.push(e.message); if (flag('--live')) console.log('페이지 오류: ' + e.message); });
+if (flag('--live')) page.on('console', m => { if (m.type() === 'error') console.log('콘솔 오류: ' + m.text().slice(0, 300)); });
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => typeof window.__summary === 'function');
 console.log(`도면 ${files.length}개 읽는 중…`);
@@ -61,6 +62,7 @@ while (Date.now() - t0 < timeout) {
   const st = await page.evaluate(() => ({ busy: document.getElementById('prog').classList.contains('on') || !!(window.__S && (window.__S.multiLoading || window.__S.siteBusy || window.__S.ovBusy || window.__S.docBusy)), s: JSON.stringify(window.__summary()) }));
   if (!st.busy && st.s === last && JSON.parse(st.s).plans > 0) { if (++same >= 5) { sum = JSON.parse(st.s); break; } } else same = 0;
   last = st.s;
+  if (flag('--live') && (Date.now() - t0) % 60000 < 1100) console.log(Math.round((Date.now() - t0) / 1000) + '초: ' + (JSON.parse(st.s || '{}').status || ''));
 }
 // 그림: 3D 전체(남동쪽 위에서) + 지하층마다 그 층 바닥 위 1.2m에서 수평으로 잘라 위에서 본 것
 const shots = [];
@@ -93,7 +95,7 @@ if (sum && opt('--zip')) {
 // --dump 파일: 원인 찾기용으로 평면 조각마다 제목·범위·바닥 면적·층 구성을 저장(도면에서 뽑은 값이라 저장소에 넣지 않음)
 if (opt('--dump')) {
   const dump = await page.evaluate(() => { const S = window.__S, ar = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
-    return { elvLv: S.elvLv && { name: S.elvLv.name, floors: S.elvLv.floors }, secLv: S.secLv && { typical: S.secLv.typical, list: (S.secLv.list || []).slice(0, 80) }, rows: S.rows, plans: [...S.plans.values()].map(p => ({ id: p.id, titles: p.titles, sheetTitle: p.sheetTitle, box: p.box, shift: p.shift, parts: p.parts, slab: Math.round(p.slabs.reduce((t, q) => t + ar(q), 0) / 1e6), walls: p.walls.rects.length, dongs: p.dongs,
+    return { elvLv: S.elvLv && { name: S.elvLv.name, floors: S.elvLv.floors }, secLv: S.secLv && { typical: S.secLv.typical, list: (S.secLv.list || []).slice(0, 80) }, rows: S.rows, plans: [...S.plans.values()].map(p => ({ id: p.id, titles: p.titles, sheetTitle: p.sheetTitle, box: p.box, shift: p.shift, parts: p.parts, slab: Math.round(p.slabs.reduce((t, q) => t + ar(q), 0) / 1e6), walls: p.walls.rects.length, slabA: p.slabs.map(q => Math.round(ar(q) / 1e6)), dongs: p.dongs, frame: p.frame && [p.frame.x0, p.frame.y0, p.frame.x1, p.frame.y1].map(v => Math.round(v / 1000)),
       ext: Object.fromEntries([['slab', p.slabs.flat()], ['walls', p.walls.rects.flatMap(r => [[r[0], r[1]], [r[2], r[3]]])], ['wallsX', ((p.wallsX && p.wallsX.rects) || []).flatMap(r => [[r[0], r[1]], [r[2], r[3]]])], ['cols', ((p.wallsX && p.wallsX.cols) || []).flat()], ['open', (p.openPts || []).reduce((o, v, i) => (i % 2 ? o[o.length - 1].push(v) : o.push([v]), o), [])]].map(([k, P]) => [k, P.length ? P.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]).map(v => Math.round(v / 1000)) : null])) })) }; });
   fs.writeFileSync(opt('--dump'), JSON.stringify(dump));
 }

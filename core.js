@@ -183,6 +183,8 @@ export function mergeFlat(a, b) {
 export function classifyLayer(name) {
   const n = normLayer(name);
   if (/해치|HATCH|HAT\b|패턴|PTN|TEXT|문자|DIM|치수|SYM/i.test(n)) return 'etc';
+  // '지하외벽선'·'지하경계선'처럼 다른 층(지하) 윤곽을 겹쳐 그린 표시선: 이 층의 벽이 아님
+  if (/지하.*(외벽|경계|윤곽)\s*선|(외벽|경계|윤곽)\s*선.*지하/.test(n)) return 'etc';
   if (/CONC|벽콘|콘크리트|RC[-_ ]?W|S[-_]WALL|구조벽|기둥|COL(UMN)?\b|(^|[-_ ])CON([-_ ]|$)/i.test(n)) return 'struct';
   if (/판넬|패널|PANEL|샌드위치|SANDWICH/i.test(n)) return 'panel';
   if (/WALL|[DB]WAL\b|벽|조적|MASN|DRY|석고|ALC|블록|BLOCK|칸막이|PARTITION/i.test(n)) return 'wall';
@@ -666,17 +668,21 @@ export function extractLevels(ix) {
   const vals = new Map();
   const re = /(?:^|[^A-Z])(?:EL|FL|SL)\s*\.?\s*([+\-±])\s*([\d,]+(?:\.\d+)?)/gi;
   const scan = s => { if (typeof s !== 'string') return; let m; re.lastIndex = 0; while ((m = re.exec(s))) { let v = parseFloat(m[2].replace(/,/g, '')); if (m[1] === '-') v = -v; if (Math.abs(v) > 1000) v = v / 1000; if (v >= -40 && v <= 250) { const k = Math.round(v * 100) / 100; vals.set(k, (vals.get(k) || 0) + 1); } } };
-  const visit = ents => { for (const e of ents || []) if (e.type === 'TEXT' || e.type === 'MTEXT') scan(e.text); else if (e.type === 'ATTRIB' && e.text) scan(e.text.text); };
+  // 지반 기준 표기 'GL±0=EL+38.20'(높이를 지반에서 잴 때의 기준)
+  const glm = new Map(), reG = /G\.?\s*L\s*(?:%%P|±|\+\/-)?\s*0(?:\.0+)?\s*=\s*(?:E\.?L\s*)?([+\-]?)\s*([\d,]+(?:\.\d+)?)/i;
+  const scanG = s => { if (typeof s !== 'string') return; const m = reG.exec(s); if (!m) return; let v = parseFloat(m[2].replace(/,/g, '')); if (m[1] === '-') v = -v; if (Math.abs(v) > 1000) v /= 1000; if (v > -40 && v < 250) { v = Math.round(v * 100) / 100; glm.set(v, (glm.get(v) || 0) + 1); } };
+  const visit = ents => { for (const e of ents || []) if (e.type === 'TEXT' || e.type === 'MTEXT') { scan(e.text); scanG(e.text); } else if (e.type === 'ATTRIB' && e.text) { scan(e.text.text); scanG(e.text.text); }; };
   visit(ix.db.entities);
   for (const b of ix.blocks.values()) visit(b.entities);
   // 외부참조 도면(워커가 폴더에서 읽어 둔 것)의 레벨 글자도 함께
   for (const xr of (ix.xrefs || new Map()).values()) { visit(xr.db.entities); for (const b of xr.blocks.values()) visit(b.entities); }
   const list = [...vals.entries()].map(([v, c]) => ({ v, c })).sort((a, b) => a.v - b.v);
+  const gl = [...glm.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
   // 가장 흔한 층고(연속 레벨 차)
   const diffs = new Map();
   for (let i = 1; i < list.length; i++) { const d = Math.round((list[i].v - list[i-1].v) * 100) / 100; if (d >= 2.4 && d <= 6) diffs.set(d, (diffs.get(d) || 0) + 1); }
   let typ = null, tc = 0; for (const [d, c] of diffs) if (c > tc) { tc = c; typ = d; }
-  return { list, typical: typ };
+  return { list, typical: typ, gl };
 }
 
 // ───────── 7-1. 입면도·마감도면 글자 ─────────
@@ -1596,12 +1602,12 @@ export function siteBoundary(flat, labelPts, maxArea) {
   return best;
 }
 // 벽이 적은 공장·철골동: 외장(판넬·커튼월·마감·철골) 선을 얇은 벽으로 바꿔 외곽 추정에 씀
-const ENV_IN = /판넬|패널|PANEL|WALL|벽|CW|커튼|외장|외벽|셔터|SHUTTER|FIN|마감|INSUL|단열|STL|STEEL|철골|COL|기둥|CON'?C|ARCH|A-INS|가스겟|간봉|GLASS|GLAZ|유리|WIN|창호|SASH|AL[-. ]|ALUM|조적/i;
-const ENV_OUT = /가구|FUR|EQ|DIM|치수|TEXT|SYM|HATCH|HAT|GRID|CEN|AREA|BOM|DWGBX|Defpoints|주방|MAN|LEVEL|SEC|표제|TITLE|소화|센서|스위치|조명|LIGHT|ELEC|전기|설비|위생|도어|DOOR/i;
-export function envelopeWalls(flat, box, ids) {
+export const ENV_IN = /판넬|패널|PANEL|WALL|벽|CW|커튼|외장|외벽|셔터|SHUTTER|FIN|마감|INSUL|단열|STL|STEEL|철골|COL|기둥|CON'?C|ARCH|A-INS|가스겟|간봉|GLASS|GLAZ|유리|WIN|창호|SASH|AL[-. ]|ALUM|조적/i;
+export const ENV_OUT = /가구|FUR|EQ|DIM|치수|TEXT|SYM|HATCH|HAT|GRID|CEN|AREA|BOM|DWGBX|Defpoints|주방|MAN|LEVEL|SEC|표제|TITLE|소화|센서|스위치|조명|LIGHT|ELEC|전기|설비|위생|도어|DOOR|지하/i;
+export function envelopeWalls(flat, box, ids, only) {
   const want = new Uint8Array(flat.layerNames.length);
   for (const k of ['struct', 'wall', 'open', 'core']) for (const i of (ids[k] || [])) want[i] = 1;
-  flat.layerNames.forEach((n, i) => { const b = n.split('$').pop(); if (ENV_IN.test(b) && !ENV_OUT.test(b)) want[i] = 1; });
+  if (!only) flat.layerNames.forEach((n, i) => { const b = n.split('$').pop(); if (ENV_IN.test(b) && !ENV_OUT.test(b)) want[i] = 1; });
   const rects = [], S = flat.seg, pad = 2000;
   for (let i = 0; i < flat.segL.length; i++) {
     if (!want[flat.segL[i]]) continue;

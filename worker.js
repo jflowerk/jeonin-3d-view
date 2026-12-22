@@ -345,7 +345,14 @@ self.onmessage = async ev => {
         for (const p of info) { const b = p.box, lim = Math.max(15000, 0.25 * Math.max(b.x1 - b.x0, b.y1 - b.y0)), out = [];
           for (const t of dt) { const d = Math.hypot(Math.max(0, b.x0 - t.x, t.x - b.x1), Math.max(0, b.y0 - t.y, t.y - b.y1)); if (d > lim) continue;
             const n = String(t.t).trim().match(/([A-Z0-9]+|[가-힣])\s*동$/i)[1].toUpperCase(), o = out.find(q => q.n === n); if (o) o.d = Math.min(o.d, d); else out.push({ n, d: Math.round(d) }); }
-          p.dongs = out.sort((a, c) => a.d - c.d); } }
+          p.dongs = out.sort((a, c) => a.d - c.d); }
+        // 동 이름이 없는 조각(옥탑 장 등): 다른 장에서 장 테두리 기준 같은 자리에 있는 조각의 동을 따름(작은 쪽의 60% 이상 겹치는 것 중 IoU가 가장 큰 것)
+        const rel = p => ({ x0: p.box.x0 - p.frame.x0, y0: p.box.y0 - p.frame.y0, x1: p.box.x1 - p.frame.x0, y1: p.box.y1 - p.frame.y0 });
+        for (const p of info) { if (p.dongs.length || !p.frame) continue; const a = rel(p); let best = null, bi = 0;
+          for (const q of info) { if (q === p || !q.frame || q.frame === p.frame || !q.dongs.length || q.dongs[0].d < 0) continue; const b = rel(q);
+            const ix = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)), iy = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)), I = ix * iy;
+            const sa = (a.x1 - a.x0) * (a.y1 - a.y0), sb = (b.x1 - b.x0) * (b.y1 - b.y0), U = sa + sb - I, iou = U > 0 ? I / U : 0; if (I >= 0.6 * Math.min(sa, sb) && iou > bi) { bi = iou; best = q; } }
+          if (best) p.dongs = [{ n: best.dongs[0].n, d: -1, via: best.id }]; } }
       // 상부 오픈(통층) 표기: 같은 제목 묶음 범위 안에 긴 X자 대각선이 2개 이상
       // 같은 층 이름(지하N·N층)의 조각끼리 묶음(제목 글자 위치는 표제란 등으로 갈릴 수 있어 쓰지 않음)
       const fk = p => { const t = p.titles.join(' ').replace(/\s/g, ''); if (/지붕|ROOF|옥탑/i.test(t) && !/\d+층/.test(t)) return null; const m = t.match(/(지하)?(\d+)층/); return m ? (m[1] ? 'B' : '') + m[2] : null; };
@@ -371,7 +378,7 @@ self.onmessage = async ev => {
         ref = pool.slice().sort((a, b) => b.walls.rects.length - a.walls.rects.length)[0].id;
       }
       const al = C.alignPlans(info, ref);
-      post('built', { ref, plans: info.map(p => ({ id: p.id, titles: p.titles, void: !!p.void, sheetTitle: p.sheetTitle || null, box: p.box, walls: p.walls, wallsX: p.wallsX, openPts: p.openPts, slabs: p.slabs, R: p.R, shift: al[p.id], grid: p.grid, rooms: p.rooms, gridN: p.gridN, dongs: p.dongs || [] })) });
+      post('built', { ref, plans: info.map(p => ({ id: p.id, titles: p.titles, void: !!p.void, sheetTitle: p.sheetTitle || null, box: p.box, walls: p.walls, wallsX: p.wallsX, openPts: p.openPts, slabs: p.slabs, R: p.R, shift: al[p.id], grid: p.grid, rooms: p.rooms, gridN: p.gridN, dongs: p.dongs || [], frame: p.frame || null })) });
     }
   } catch (e) {
     post('error', { msg: String(e && e.message || e) });

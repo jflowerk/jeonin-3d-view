@@ -1638,10 +1638,13 @@ function singleChk() {
     const E = S.elvLv && S.elvLv.floors, e1 = E && E.find(x => x.k === 1), fno = n => C.floorNo ? C.floorNo(n) : null;
     let ed = null; if (e1 && g) { for (const f of fl) { const k = fno(f.name), ef = k != null && E.find(x => x.k === k); if (!ef) continue; const d = Math.abs((f.z - g.z) / 1000 - (ef.v - e1.v)); if (!ed || d > ed.d) ed = { d, n: f.name }; } }
     const useE = S.lvSrc === 'elev', eOk = ed && ed.d < 0.15;
-    const st = !oh ? 'warn' : hasLv || useE ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5) && (!ed || eOk) ? 'ok' : 'warn' : 'warn';
+    // 지반 기준 높이: 단면도 'GL±0=EL+x'와 입면도 지붕 레벨이 있으면 지반에서 지붕까지(개요 높이는 보통 지반 기준)
+    const gl = S.secLv && S.secLv.gl && S.secLv.gl.length ? S.secLv.gl[0] : null, rf = E && E.find(x => x.k === 150), hg = gl != null && rf ? Math.round((rf.v - gl) * 10) / 10 : null;
+    const glN = hg != null ? ` · 지반 기준: 단면도 GL±0=EL+${gl.toFixed(2)} → 입면도 지붕 EL+${rf.v.toFixed(2)}까지 ${hg.toFixed(1)}m` + (S.secLv.gl.length > 1 ? `(단면도 GL 표기 ${S.secLv.gl.length}개 중 가장 많은 것)` : '') : '';
+    const st = !oh ? 'warn' : hasLv || useE ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 || hg != null && Math.abs(hg - oh) < 1.5) && (!ed || eOk) ? 'ok' : 'warn' : 'warn';
     out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (hasLv && !useE ? (S.lvSrc === 'both' && S.lvAgree ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE && hasLv ? ' · 층고는 입면도 층별 레벨(단면도 레벨로는 기준층 간격을 찾지 못함)' + (S.elvGap && S.elvGap.length ? ` · 입면도에 없는 ${S.elvGap.map(k => k + '층').join('·')}은 위아래 레벨 차를 나눠 추정` : '') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
-      + (ed ? (useE ? '' : eOk ? ` · 입면도 레벨과 일치(${E.length}개 층, 최대 차 ${ed.d.toFixed(2)}m)` : ` · 입면도 레벨과 ${ed.n}에서 ${ed.d.toFixed(2)}m 차 → 층고 확인`) : E ? ' · 입면도 레벨은 1층 바닥 표기가 없어 대조 못 함' : ''), null,
-      `지상 ${h.toFixed(1)}m` + (oh ? ` (개요 ${oh}m)` : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
+      + glN + (ed ? (useE ? '' : eOk ? ` · 입면도 레벨과 일치(${E.length}개 층, 최대 차 ${ed.d.toFixed(2)}m)` : ` · 입면도 레벨과 ${ed.n}에서 ${ed.d.toFixed(2)}m 차 → 층고 확인`) : E ? ' · 입면도 레벨은 1층 바닥 표기가 없어 대조 못 함' : ''), null,
+      `지상 ${h.toFixed(1)}m` + (hg != null ? ` · 지반 기준 ${hg.toFixed(1)}m` : '') + (oh ? ` (개요 ${oh}m)` : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
   return out;
 }
 // ── 배치도에서 보기(2D 근거): 워커가 추린 배치도 선(S.siteBg) 위에 대지 경계·건물 위치·시설·레벨을 겹쳐 그림 ──
@@ -2150,6 +2153,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <h4>알아 둘 것</h4>
   <ul>
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
+    <li>단면도에 지반 표기(GL±0=EL+○)가 있으면 지반에서 입면도 지붕 레벨까지 높이도 함께 보여 줍니다.</li>
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못합니다. 외부참조(XREF)는 연결한 폴더(하위 폴더 포함)에 같은 이름의 DWG가 있으면 함께 읽고, 없으면 도면 구성 항목에 이름을 알려 줍니다.</li>
