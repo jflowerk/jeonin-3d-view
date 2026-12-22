@@ -668,21 +668,17 @@ export function extractLevels(ix) {
   const vals = new Map();
   const re = /(?:^|[^A-Z])(?:EL|FL|SL)\s*\.?\s*([+\-±])\s*([\d,]+(?:\.\d+)?)/gi;
   const scan = s => { if (typeof s !== 'string') return; let m; re.lastIndex = 0; while ((m = re.exec(s))) { let v = parseFloat(m[2].replace(/,/g, '')); if (m[1] === '-') v = -v; if (Math.abs(v) > 1000) v = v / 1000; if (v >= -40 && v <= 250) { const k = Math.round(v * 100) / 100; vals.set(k, (vals.get(k) || 0) + 1); } } };
-  // 지반 기준 표기 'GL±0=EL+38.20'(높이를 지반에서 잴 때의 기준)
-  const glm = new Map(), reG = /G\.?\s*L\s*(?:%%P|±|\+\/-)?\s*0(?:\.0+)?\s*=\s*(?:E\.?L\s*)?([+\-]?)\s*([\d,]+(?:\.\d+)?)/i;
-  const scanG = s => { if (typeof s !== 'string') return; const m = reG.exec(s); if (!m) return; let v = parseFloat(m[2].replace(/,/g, '')); if (m[1] === '-') v = -v; if (Math.abs(v) > 1000) v /= 1000; if (v > -40 && v < 250) { v = Math.round(v * 100) / 100; glm.set(v, (glm.get(v) || 0) + 1); } };
-  const visit = ents => { for (const e of ents || []) if (e.type === 'TEXT' || e.type === 'MTEXT') { scan(e.text); scanG(e.text); } else if (e.type === 'ATTRIB' && e.text) { scan(e.text.text); scanG(e.text.text); }; };
+  const visit = ents => { for (const e of ents || []) if (e.type === 'TEXT' || e.type === 'MTEXT') scan(e.text); else if (e.type === 'ATTRIB' && e.text) scan(e.text.text); };
   visit(ix.db.entities);
   for (const b of ix.blocks.values()) visit(b.entities);
   // 외부참조 도면(워커가 폴더에서 읽어 둔 것)의 레벨 글자도 함께
   for (const xr of (ix.xrefs || new Map()).values()) { visit(xr.db.entities); for (const b of xr.blocks.values()) visit(b.entities); }
   const list = [...vals.entries()].map(([v, c]) => ({ v, c })).sort((a, b) => a.v - b.v);
-  const gl = [...glm.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
   // 가장 흔한 층고(연속 레벨 차)
   const diffs = new Map();
   for (let i = 1; i < list.length; i++) { const d = Math.round((list[i].v - list[i-1].v) * 100) / 100; if (d >= 2.4 && d <= 6) diffs.set(d, (diffs.get(d) || 0) + 1); }
   let typ = null, tc = 0; for (const [d, c] of diffs) if (c > tc) { tc = c; typ = d; }
-  return { list, typical: typ, gl };
+  return { list, typical: typ };
 }
 
 // ───────── 7-1. 입면도·마감도면 글자 ─────────
@@ -690,6 +686,8 @@ export function extractLevels(ix) {
 export function floorNo(s) {
   const t = String(s || '').replace(/\s+/g, ' ').trim().replace(/\s*(?:층\s*)?(?:바닥|레벨|LEVEL)$/i, m => /층/.test(m) ? '층' : '');
   let m;
+  // '지상2층 FL.'·'지붕 SL.'처럼 숫자 없는 레벨 표시가 뒤에 붙은 층 이름
+  if ((m = /^(.*(?:층|지붕|옥상))\s*[FSE]\.?\s*L\.?$/i.exec(t))) return floorNo(m[1]);
   if ((m = /^지하\s*(\d{1,2})\s*층$/.exec(t))) return -m[1];
   if ((m = /^(?:지상\s*)?(\d{1,3})\s*층$/.exec(t))) return +m[1] || null;
   if ((m = /^B\s*(\d{1,2})\s*(?:F|FL|층)?$/i.exec(t))) return -m[1];
@@ -701,17 +699,20 @@ export function floorNo(s) {
 const LV_TOKEN = /(?:^|[^A-Z가-힣])((?:E\.?L|F\.?L|S\.?L)\s*\.?\s*:?\s*)([+\-±]?)\s*([\d,]+(?:\.\d+)?)/gi;
 // 입면도(또는 단면도) 층 레벨: "지상 3층 FL±0" 같은 층 이름과 가까운 "EL+21.20" 레벨 글자를 짝지어 층별 레벨을 만든다.
 // 짝은 서로 가장 가까운 것끼리, 그중 놓인 방향·거리(오프셋)가 가장 많이 겹치는 것만 쓴다(도면마다 글자 크기·배치가 달라도 됨).
+// 1층 레벨을 'GL±0=EL+38.20'으로 적는 도면이 있어, 1층 이름 옆에 놓인 이 표기는 1층 바닥 레벨로 읽는다(gl: 이 도면의 지반 기준).
+const GL_ZERO = /^G\.?\s*L\.?\s*(?:%%P|±|\+\/-)?\s*0(?:\.0+)?\s*=\s*(?:E\.?L\.?\s*)?([+\-]?)\s*([\d,]+(?:\.\d+)?)\s*m?$/i;
 export function elevLevels(texts) {
-  const lab = [], val = [], same = [];
+  const lab = [], val = [], same = [], gls = [];
   for (const t of texts) {
     const s = String(t.t || '').trim(); if (!s || s.length > 40) continue;
+    { const g = GL_ZERO.exec(s); if (g) { let v = parseFloat(g[2].replace(/,/g, '')); if (g[1] === '-') v = -v; if (Math.abs(v) > 1000) v /= 1000; gls.push({ v: Math.round(v * 100) / 100, x: t.x, y: t.y }); continue; } }
     const toks = []; let m; LV_TOKEN.lastIndex = 0;
     while ((m = LV_TOKEN.exec(s))) { let v = parseFloat(m[3].replace(/,/g, '')); if (!isFinite(v)) continue; if (m[2] === '-') v = -v; if (Math.abs(v) > 1000) v /= 1000; toks.push({ v: Math.round(v * 100) / 100, a: m.index, b: m.index + m[0].length }); }
     const rest = toks.length ? toks.reduceRight((r, k) => r.slice(0, k.a) + ' ' + r.slice(k.b), s).replace(/[()\[\]:,]/g, ' ').trim() : s;
     const k = floorNo(rest);
     if (k != null && toks.length) same.push({ k, v: toks[0].v, x: t.x, y: t.y });
     if (k != null && toks.every(q => q.v === 0)) lab.push({ k, x: t.x, y: t.y });
-    else if (toks.length === 1 && !rest.replace(/[\s.m]/gi, '')) val.push({ v: toks[0].v, x: t.x, y: t.y });
+    else if (toks.length === 1 && (!rest.replace(/[\s.m]/gi, '') || /^\([^()]*\)\s*$/.test(s.slice(0, toks[0].a + 1).trim()) && !s.slice(toks[0].b).trim())) val.push({ v: toks[0].v, x: t.x, y: t.y });
   }
   const pairs = [];
   if (lab.length && val.length) {
@@ -720,7 +721,10 @@ export function elevLevels(texts) {
     for (let i = 0; i < lab.length; i++) { const j = near(lab[i], val); if (j >= 0 && near(val[j], lab) === i) mut.push({ k: lab[i].k, v: val[j].v, dx: val[j].x - lab[i].x, dy: val[j].y - lab[i].y, x: lab[i].x, y: lab[i].y }); }
     let best = null, bn = 0;
     for (const p of mut) { const r = Math.hypot(p.dx, p.dy) * 0.25 + 1; const n = mut.filter(q => Math.hypot(q.dx - p.dx, q.dy - p.dy) <= r).length; if (n > bn) { bn = n; best = p; } }
-    if (best && bn >= 3) { const r = Math.hypot(best.dx, best.dy) * 0.25 + 1; for (const p of mut) if (Math.hypot(p.dx - best.dx, p.dy - best.dy) <= r) pairs.push(p); }
+    if (best && bn >= 3) { const r = Math.hypot(best.dx, best.dy) * 0.25 + 1; for (const p of mut) if (Math.hypot(p.dx - best.dx, p.dy - best.dy) <= r) pairs.push(p);
+      // GL±0 표기는 글자가 길어 놓인 자리가 조금 어긋남 → 허용 거리를 넓힘
+      const r1 = Math.hypot(best.dx, best.dy) * 0.4 + 1;
+      for (const a of lab) if (a.k === 1) for (const g of gls) if (Math.hypot(g.x - a.x - best.dx, g.y - a.y - best.dy) <= r1) { pairs.push({ k: 1, v: g.v }); break; } }
   }
   // 층 이름과 같은 글자 안의 레벨: 모두 ±0이면 "그 층 바닥 기준 ±0" 표기라서 절대 레벨로 쓰지 않는다
   const sameUse = same.filter(p => p.v !== 0).length >= 2 ? same : [];
@@ -733,7 +737,7 @@ export function elevLevels(texts) {
   let e = L.indexOf(Math.max(0, ...L)); const keep = []; while (e >= 0) { keep.unshift(fl[e]); e = P[e]; }
   fl = keep;
   if (fl.length < 3 || !fl.some(f => f.k >= 1 && f.k < 99)) return null;
-  return { floors: fl.map(f => ({ k: f.k, v: f.v, c: f.c })), pairs: all.length, dropped: by.size - fl.length };
+  return { floors: fl.map(f => ({ k: f.k, v: f.v, c: f.c })), pairs: all.length, dropped: by.size - fl.length, gl: gls.length ? gls.map(g => g.v).sort((a, b) => gls.filter(q => q.v === b).length - gls.filter(q => q.v === a).length)[0] : null };
 }
 // 마감표·입면도·창호도 글자에서 외부 마감·창호 종류 문구를 모은다(참고 표시용, 계산에는 안 씀)
 export function docNotes(texts) {
@@ -1718,7 +1722,9 @@ export function parseOverview(flat) {
   // 규모: '규모'·'건축물의 규모' 오른쪽 같은 줄. '지하 2층'·'지상 13층'이 칸으로 나뉘어 있으면 합쳐 읽음
   { const r = N.filter(t => /^(건축물의?)?규모/.test(t.s))[0]; if (r) { const cs = N.filter(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /층/.test(t.s)).sort((p, q) => p.x - q.x);
     if (cs.length) { const all = cs.map(c => c.s).join(' '), m = all.match(/지하(\d+)층/), n = all.match(/지상(\d+)층/); ov.floors = { above: n ? +n[1] : numOf(cs[0].s), below: m ? +m[1] : 0, text: cs.map(c => c.t).join(', ') }; } } }
-  { const r = N.find(t => /^(건축물의?)?(최고)?높이$/.test(t.s)); if (r) { const c = N.filter(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /\d/.test(t.s)).sort((p, q) => p.x - q.x)[0]; if (c) ov.height = numOf(c.s); } }
+  // 높이: '법정:140m이하'처럼 제한값이라고 적힌 칸은 건물 높이(height)가 아니라 제한 높이(heightLimit)
+  { const r = N.find(t => /^(건축물의?)?(최고)?높이$/.test(t.s)); if (r) { const cs = N.filter(t => t.x > r.x && Math.abs(t.y - r.y) < 600 && /\d/.test(t.s)).sort((p, q) => p.x - q.x), lim = t => /법정|이하|제한|허용|한도/.test(t.s);
+    if (cs.length) { if (!lim(cs[0])) ov.height = numOf(cs[0].s); const l = cs.find(lim); if (l) ov.heightLimit = numOf(l.s); } } }
   // 대지위치·공사명: 항목 오른쪽 같은 줄 글자(숫자만 있는 칸 제외). 장 안에서 못 찾으면 도면 전체에서
   const rightText = (re) => { for (const P of [N, T]) { const k = P.find(t => re.test(t.s)); if (!k) continue; const c = P.filter(t => t !== k && t.x > k.x && Math.abs(t.y - k.y) < 600 && /[가-힣]/.test(t.s) && !re.test(t.s) && !/^[:：]$/.test(t.s)).sort((p, q) => p.x - q.x)[0]; if (c) return String(c.t).replace(/^[\s:：]+/, '').trim(); } return null; };
   { const a = rightText(/^(대지위치|대지의위치|소재지|대지소재지|건축위치)$/); if (a) ov.addr = a; }
