@@ -1835,6 +1835,8 @@ function rowsFromTitles() {
   }
   if (!rows.length) return null;
   rows.sort((a, b) => a.ord - b.ord);
+  // 같은 층 제목 조각 중 가장 큰 조각의 5% 미만인 작은 조각(같은 장의 상세·부분 그림)은 뺌
+  for (const r of rows) if (r.parts.length > 1) { const A = id => items.find(it => it.id === id).a, mx = Math.max(...r.parts.map(A)); r.parts = r.parts.filter(id => A(id) >= mx * 0.05); r.plan = r.parts[0]; r.a = r.parts.reduce((t, id) => t + A(id), 0); }
   // 같은 층 제목의 조각들은 하나의 평면으로 합침(각 조각의 정렬 이동을 미리 적용)
   for (const r of rows) if (r.parts.length > 1) {
     const ps = r.parts.map(id => S.plans.get(id)), sh = (p, P) => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]);

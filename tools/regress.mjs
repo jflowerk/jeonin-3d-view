@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2), flag = k => args.includes(k), opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const dir = args.find((a, i) => !a.startsWith('--') && !['--out', '--timeout', '--zip'].includes(args[i - 1]));
+const dir = args.find((a, i) => !a.startsWith('--') && !['--out', '--timeout', '--zip', '--dump'].includes(args[i - 1]));
 if (!dir || !fs.existsSync(dir)) { console.log('사용법: node tools/regress.mjs <도면 폴더> [--save] [--out 파일] [--show]'); process.exit(2); }
 const out = opt('--out') || path.join(ROOT, 'regress-results', path.basename(path.resolve(dir)) + '.json');
 const timeout = (+opt('--timeout') || 600) * 1000;
@@ -89,6 +89,13 @@ if (sum && opt('--zip')) {
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dlZip')]); await dl.saveAs(zf);
     console.log('스케치업·IFC zip 저장: ' + zf);
   } catch (e) { console.log('zip 저장 실패: ' + e.message); }
+}
+// --dump 파일: 원인 찾기용으로 평면 조각마다 제목·범위·바닥 면적·층 구성을 저장(도면에서 뽑은 값이라 저장소에 넣지 않음)
+if (opt('--dump')) {
+  const dump = await page.evaluate(() => { const S = window.__S, ar = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
+    return { rows: S.rows, plans: [...S.plans.values()].map(p => ({ id: p.id, titles: p.titles, sheetTitle: p.sheetTitle, box: p.box, shift: p.shift, parts: p.parts, slab: Math.round(p.slabs.reduce((t, q) => t + ar(q), 0) / 1e6), walls: p.walls.rects.length,
+      ext: Object.fromEntries([['slab', p.slabs.flat()], ['walls', p.walls.rects.flatMap(r => [[r[0], r[1]], [r[2], r[3]]])], ['wallsX', ((p.wallsX && p.wallsX.rects) || []).flatMap(r => [[r[0], r[1]], [r[2], r[3]]])], ['cols', ((p.wallsX && p.wallsX.cols) || []).flat()], ['open', (p.openPts || []).reduce((o, v, i) => (i % 2 ? o[o.length - 1].push(v) : o.push([v]), o), [])]].map(([k, P]) => [k, P.length ? P.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]).map(v => Math.round(v / 1000)) : null])) })) }; });
+  fs.writeFileSync(opt('--dump'), JSON.stringify(dump));
 }
 await browser.close(); srv.close();
 if (!sum) { console.log('시간 안에 끝나지 않았습니다(--timeout으로 늘릴 수 있음). 마지막 상태: ' + (last ? JSON.parse(last).status : '')); process.exit(3); }

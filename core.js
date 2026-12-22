@@ -445,7 +445,7 @@ function regularize(P, th0, tol) {
     }
     const ux = Math.cos(ang), uy = Math.sin(ang);
     const mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
-    E.push({ ux, uy, off: -uy*mx + ux*my, len, snapped });
+    E.push({ ux, uy, off: -uy*mx + ux*my, len, snapped, ax: a[0], ay: a[1] });
   }
   // 같은 방향·비슷한 위치의 이웃 변 합치기, 아주 짧은 꺾임 제거
   let changed = true, guard = 0;
@@ -487,7 +487,9 @@ function regularize(P, th0, tol) {
     const det = e.ux*f.uy - e.uy*f.ux;
     // 선: 점 p = t*u + off*n,  n = (-uy, ux)
     const pe = [-e.uy*e.off, e.ux*e.off], pf = [-f.uy*f.off, f.ux*f.off];
-    if (Math.abs(det) < 1e-6) { Q.push([(pe[0]+pf[0])/2, (pe[1]+pf[1])/2]); continue; }
+    // 이웃 변이 평행하면 교점이 없음 → 원래 꼭짓점(f의 시작점)을 두 선 가운데로 옮겨 씀
+    // (예전에는 두 선 위 원점에 가장 가까운 점의 가운데를 써서, 도면 좌표가 크면 원점 쪽으로 긴 뾰족이가 생겼음)
+    if (Math.abs(det) < 1e-6) { const mo = (e.off + f.off) / 2, d = -f.uy * f.ax + f.ux * f.ay - mo; Q.push([f.ax + f.uy * d, f.ay - f.ux * d]); continue; }
     const t = ((pf[0]-pe[0])*f.uy - (pf[1]-pe[1])*f.ux) / det;
     Q.push([pe[0] + t*e.ux, pe[1] + t*e.uy]);
   }

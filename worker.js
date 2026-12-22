@@ -258,29 +258,43 @@ self.onmessage = async ev => {
       // 층 제목 묶기: 제목 없는 조각 평면은 같은 장 아래의 'N층 평면도' 제목에 붙임(한 층이 여러 조각)
       const FT = /^(지하|지상)?(\d+)층평면/;
       const ft = flat.texts.filter(t => FT.test(String(t.t).replace(/\s/g, '')));
+      // 평면 둘레 글자 중 '층 제목'으로 인정하는 것: N층·NF로 시작, 지붕·옥탑으로 시작하거나 지붕으로 끝남
+      // ('1단용-지붕형' 같은 기호 설명이나 '(PIT평면도)' 같은 참조 표시는 제목이 아님)
+      const OWN = t => /^(지하|지상)?\s*\d+\s*(~\s*\d+\s*)?(층|F\b)|^(옥탑|지붕|ROOF|PH\b|펜트)|지붕$/i.test(String(t).trim());
+      // 모든 'OO 평면도' 제목(PIT·기준층 평면도 포함): 가장 가까운 제목이 층 제목일 때만 그 층으로 봄
+      const st = flat.texts.filter(t => String(t.t).length <= 60 && /평면도/.test(t.t));
       for (const p of info) {
-        const own = p.titles.find(t => /(지하\s*)?\d+\s*층|지붕|ROOF|옥탑/i.test(t));
+        const own = p.titles.find(OWN);
         const cx = (p.box.x0 + p.box.x1) / 2;
         // 제목은 평면 아래에 있음. 찾는 거리는 평면 크기에 비례(큰 평면을 작은 축척으로 그린 장은 제목이 더 멀리 있음)
         const bw = p.box.x1 - p.box.x0, bh = p.box.y1 - p.box.y0;
-        const cand = ft.filter(t => t.y < p.box.y0 + 2000 && p.box.y0 - t.y < Math.max(60000, 0.7 * bh) && Math.abs(t.x - cx) < Math.max(150000, 0.6 * bw)).sort((a, b) => Math.hypot(a.x - cx, a.y - p.box.y0) - Math.hypot(b.x - cx, b.y - p.box.y0));
+        const near = q => q.filter(t => t.y < p.box.y0 + 2000 && p.box.y0 - t.y < Math.max(60000, 0.7 * bh) && Math.abs(t.x - cx) < Math.max(150000, 0.6 * bw)).sort((a, b) => Math.hypot(a.x - cx, a.y - p.box.y0) - Math.hypot(b.x - cx, b.y - p.box.y0));
+        // 가까운 제목부터 보되, 층 제목이 아닌 제목(PIT 평면도 등)이 다른 조각 바로 아래에 있으면 그 조각의 제목이므로 건너뜀
+        const edge = (t, q) => Math.hypot(Math.max(0, q.box.x0 - t.x, t.x - q.box.x1), Math.max(0, q.box.y0 - t.y));
+        let cand = [];
+        for (const t of near(st)) { if (FT.test(String(t.t).replace(/\s/g, ''))) { cand = [t]; break; } const d = edge(t, p); if (!info.some(q => q !== p && edge(t, q) < d)) break; }
         if (!own && cand[0]) { p.titles.unshift(String(cand[0].t).trim()); p.sheetTitle = [cand[0].x, cand[0].y]; }
         else if (own && cand[0]) p.sheetTitle = [cand[0].x, cand[0].y];
       }
       // 한 장에 여러 조각(예: 저층부 위 타워 여러 개)이 떨어져 그려져 위 규칙으로 제목을 못 찾은 경우:
       // 가까운 조각끼리 묶어(장과 장 사이는 더 멀리 떨어짐) 묶음 아래의 층 제목을 묶음 전체에 붙임
-      { const need = info.filter(p => !p.titles.some(t => /(지하\s*)?\d+\s*층|지붕|ROOF|옥탑/i.test(t)));
+      // 구조벽이 없는 조각(열쇠 그림·외곽 표시 등)은 층이 아니므로 묶음에서 뺌. 제목 후보는 층 제목만이 아니라 모든 'OO 평면도'
+      // (PIT·기준층 평면도 등) → 가장 가까운 제목이 층 제목일 때만 붙임
+      { const need = info.filter(p => !p.titles.some(OWN));
         if (need.length && ft.length) {
           const gp = info.map((_, i) => i), root = i => gp[i] === i ? i : (gp[i] = root(gp[i]));
           const gap = (a, b) => Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1, 0);
-          for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) { const A = info[i].box, B = info[j].box, d = Math.max(A.x1 - A.x0, A.y1 - A.y0, B.x1 - B.x0, B.y1 - B.y0);
+          const solid = p => p.walls.rects.length > 0;
+          // 묶는 거리는 작은 쪽 조각 크기 기준(큰 조각 옆이라고 멀리 있는 조각까지 묶지 않게)
+          for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) { if (!solid(info[i]) || !solid(info[j])) continue; const A = info[i].box, B = info[j].box, d = Math.min(Math.max(A.x1 - A.x0, A.y1 - A.y0), Math.max(B.x1 - B.x0, B.y1 - B.y0));
             if (gap(A, B) < Math.max(20000, 0.4 * d)) gp[root(i)] = root(j); }
           const G = new Map(); info.forEach((p, i) => { const r = root(i); (G.get(r) || G.set(r, []).get(r)).push(p); });
           for (const g of G.values()) {
             const x0 = Math.min(...g.map(p => p.box.x0)), x1 = Math.max(...g.map(p => p.box.x1)), y0 = Math.min(...g.map(p => p.box.y0)), y1 = Math.max(...g.map(p => p.box.y1)), cx = (x0 + x1) / 2;
-            const c = ft.filter(t => t.y < y0 + 2000 && y0 - t.y < Math.max(60000, 1.5 * (y1 - y0)) && Math.abs(t.x - cx) < Math.max(150000, x1 - x0)).sort((a, b) => Math.hypot(a.x - cx, a.y - y0) - Math.hypot(b.x - cx, b.y - y0))[0];
-            if (!c) continue;
-            for (const p of g) if (need.includes(p)) { p.titles.unshift(String(c.t).trim()); p.sheetTitle = [c.x, c.y]; }
+            if (!g.some(solid)) continue;
+            const c = st.filter(t => t.y < y0 + 2000 && y0 - t.y < Math.max(60000, 1.5 * (y1 - y0)) && Math.abs(t.x - cx) < Math.max(150000, x1 - x0)).sort((a, b) => Math.hypot(a.x - cx, a.y - y0) - Math.hypot(b.x - cx, b.y - y0))[0];
+            if (!c || !FT.test(String(c.t).replace(/\s/g, ''))) continue;
+            for (const p of g) if (need.includes(p) && solid(p)) { p.titles.unshift(String(c.t).trim()); p.sheetTitle = [c.x, c.y]; }
           }
         } }
       // 상부 오픈(통층) 표기: 같은 제목 묶음 범위 안에 긴 X자 대각선이 2개 이상
