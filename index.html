@@ -284,7 +284,8 @@ worker.onmessage = ev => {
   else if (m.type === 'overview') { S.ov = m.ov; S.ovBusy = false; if (S.multi && !S.multiLoading && ensurePH()) { renderRows(); updateScene(); } renderChk(); singleSite(); if (!m.ov) status(`${m.name}에서 설계개요 표를 찾지 못했습니다`); }
   else if (m.type === 'levels') { progSet('level', 'done', `레벨 ${m.levels.list.length}개`); S.secLv = m.levels; addLevels(m.levels); status(`${m.name}에서 레벨 ${m.levels.list.length}개를 읽었습니다`);
     // 면적표로 층을 이미 묶었으면(단면도가 늦게 온 경우) 단면도 레벨로 층고를 다시 계산
-    if (S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); } }
+    if (S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); }
+    else if (S.plans.size && titleRowsLevels()) { renderRows(); updateScene(); showTotal(); } }
 };
 
 // 읽는 중에 다시 읽기를 누르면 이전 작업을 끊고 새로 시작(큰 파일에 붙잡혀 멈춘 것처럼 보이는 것 방지)
@@ -319,7 +320,7 @@ function openFile(f, role) {
   if (!f) return;
   if (role === 'plan' && S.reading) resetWorker();
   f.arrayBuffer().then(buf => {
-    if (role === 'plan') { S.planFileObj = f; S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
+    if (role === 'plan') { S.planFileObj = f; S.titleRows0 = null; S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
     else { $('fLevelTxt').textContent = '단면도: ' + f.name; progSet('level', 'run'); }
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
@@ -651,7 +652,13 @@ function levelPlan(G) {
 // 입면도에 없는 층(보통 지하)이 든 묶음은 null → 다른 근거나 가정값
 function elevPlan(G) {
   const E = S.elvLv && S.elvLv.floors; if (!E) return null;
-  const at = k => { const f = E.find(x => x.k === k); return f ? f.v : null; };
+  // 입면도에 한두 층(2층 이상)이 빠졌고 위아래 층 레벨이 있으면 그 차를 나눠 추정(S.elvGap에 기록 → 높이 항목 비고)
+  S.elvGap = [];
+  const at0 = k => { const f = E.find(x => x.k === k); return f ? f.v : null; };
+  const at = k => { const v = at0(k); if (v != null || k < 2 || k >= 99) return v;
+    let a = k - 1; while (a >= 1 && at0(a) == null && k - a <= 3) a--; let b = k + 1; while (b < 99 && at0(b) == null && b - k <= 3) b++;
+    const va = at0(a), vb = at0(b); if (va == null || vb == null || b - a > 3) return null;
+    if (!S.elvGap.includes(k)) S.elvGap.push(k); return Math.round((va + (vb - va) * (k - a) / (b - a)) * 100) / 100; };
   const up = (k, i) => { if (k < G[i].hi) return at(k + 1); if (i + 1 < G.length && G[i + 1].lo !== 99) return at(G[i + 1].lo); for (const q of [k + 1, 99, 150]) { const v = at(q); if (v != null && q > k) return v; } return null; };
   const R = G.map((g, i) => { if (g.lo === 99) return null; const hs = [];
     for (let k = g.lo; k <= g.hi; k++) { if (k === 0) continue; const a = at(k), b = up(k, i); if (a == null || b == null) return null; const h = Math.round((b - a) * 100) / 100; if (h < 2 || h > 12) return null; hs.push(h); }
@@ -659,8 +666,9 @@ function elevPlan(G) {
     return g.lo < 0 && runs.length > 1 ? null : runs; });
   return R.filter(Boolean).length >= 2 ? { R } : null;
 }
-function rowsFromArea() {
-  const G = S.area.groups, sec = !!(S.secLv && S.secLv.list && S.secLv.list.length), lp = levelPlan(G);
+// 층 묶음(G: lo~hi, 99=옥탑)에 단면도·입면도 레벨로 층고를 넣어 층 줄을 만듦. 면적표 경로와 층 제목 경로가 함께 씀
+function levelRows(G, withArea) {
+  const sec = !!(S.secLv && S.secLv.list && S.secLv.list.length), lp = levelPlan(G);
   // 입면도 층별 레벨: 단면도가 없으면 그대로 쓰고, 있으면 단면도 레벨에도 같은 값(1층 기준 차)이 80% 넘게 있을 때만 씀(두 도면 일치)
   let ep = elevPlan(G), agree = null;
   if (ep && sec && lp) { const E = S.elvLv.floors, e1 = E.find(x => x.k === 1), i1 = G.findIndex(g => g.lo >= 1), vs = S.secLv.list.map(x => x.v);
@@ -668,9 +676,17 @@ function rowsFromArea() {
     if (!agree || agree.hit < agree.n * 0.8) ep = null; }
   else if (sec && lp) ep = null;
   const dflt = g => g.hi > g.lo ? S.typH : g.lo < 0 ? 3.8 : g.lo === 1 ? 4.5 : 3.5;
-  S.rows = G.flatMap((g, i) => { const runs = ep && ep.R[i];
-    if (runs) { let lo = g.lo; return runs.map(r => { const row = { name: floorKeyOf({ lo }), plan: g.plan, rep: r.rep, h: r.h, area: i }; lo += r.rep; return row; }); }
-    return [{ name: floorKeyOf(g), plan: g.plan, rep: g.hi - g.lo + 1, h: lp ? lp.H[i] : dflt(g), area: i }]; });
+  const rows = G.flatMap((g, i) => { const runs = ep && ep.R[i], ar = withArea ? i : null;
+    if (runs) { let lo = g.lo; return runs.map(r => { const row = { name: floorKeyOf({ lo }), plan: g.plan, rep: r.rep, h: r.h, area: ar, gi: i }; lo += r.rep; return row; }); }
+    return [{ name: floorKeyOf(g), plan: g.plan, rep: g.hi - g.lo + 1, h: lp ? lp.H[i] : dflt(g), area: ar, gi: i }]; });
+  const both = !!(ep && sec && agree);
+  S.lvNote = ep ? (both ? '층고는 단면도·입면도 레벨(일치)에서 맞춤' : sec ? '층고는 입면도 레벨에서 맞춤(단면도 레벨로는 기준층 간격을 찾지 못함)' : '층고는 입면도 레벨에서 맞춤') : lp ? '층고는 단면도 레벨에서 맞춤' : ''; S.lvSrc = ep ? (both ? 'both' : 'elev') : lp ? 'sec' : ''; S.lvAgree = agree;
+  return { rows, lp, ep };
+}
+// 1층 바닥을 0으로: 1층 아래 묶음 높이 합만큼 내림
+function setBaseEL(G) { const i1 = G.findIndex(g => g.lo >= 1); let z = 0; for (const r of S.rows) if (r.gi != null && r.gi < (i1 < 0 ? 0 : i1)) z -= r.h * r.rep; $('baseEL').value = Math.round(z * 100) / 100; }
+function rowsFromArea() {
+  const G = S.area.groups, { rows, lp, ep } = levelRows(G, true); S.rows = rows;
   // 면적표에 없는 옥탑: 어느 층에도 안 쓰인 작은 코어 평면(맨 위 층 바닥의 30% 미만)을 맨 위에 붙인다
   const pa = p => p.slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6;
   const used = new Set(S.rows.map(r => r.plan)), last = S.rows[S.rows.length - 1], lastG = G[G.length - 1];
@@ -688,10 +704,16 @@ function rowsFromArea() {
       S.rows.push({ name: '옥탑', plan: ph.id, rep: 1, h, area: null });
     }
   }
-  // 1층 바닥을 0으로
-  const i1 = G.findIndex(g => g.lo >= 1); let z = 0; for (const r of S.rows) if (r.area != null && r.area < (i1 < 0 ? 0 : i1)) z -= r.h * r.rep;
-  $('baseEL').value = Math.round(z * 100) / 100;
-  S.lvNote = ep ? (sec ? '층고는 단면도·입면도 레벨(일치)에서 맞춤' : '층고는 입면도 레벨에서 맞춤') : lp ? '층고는 단면도 레벨에서 맞춤' : ''; S.lvSrc = ep ? (sec ? 'both' : 'elev') : lp ? 'sec' : ''; S.lvAgree = agree;
+  setBaseEL(G);
+}
+// 층 제목으로 만든 층 줄에 단면도·입면도 레벨 층고 넣기(면적표가 없을 때. 면적표가 오면 rowsFromArea가 다시 만듦)
+function titleRowsLevels() {
+  if (!S.titleRows0 || S.multi || S.area || !(S.levels && S.levels.length) && !(S.elvLv && S.elvLv.floors)) return false;
+  S.rows = S.titleRows0.map(r => ({ ...r }));
+  const lo = r => r.name === '옥탑' ? 99 : /^B(\d+)/.test(r.name) ? -(+r.name.slice(1)) : parseInt(r.name);
+  if (S.rows.some(r => isNaN(lo(r)))) return false;
+  const G = S.rows.map(r => ({ lo: lo(r), hi: lo(r) === 99 ? 99 : lo(r) + (lo(r) < 0 ? -(r.rep - 1) : r.rep - 1), plan: r.plan })).map(g => g.lo > g.hi ? { ...g, lo: g.hi, hi: g.lo } : g);
+  S.rows = levelRows(G, false).rows; setBaseEL(G); return true;
 }
 const drop = $('drop');
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.style.background = 'var(--line)'; });
@@ -786,7 +808,7 @@ const polyArea = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a 
 function onBuilt(m) {
   S.busy = false; S.ref = m.ref; S.plans = new Map(m.plans.map(p => [p.id, p]));
   // 층 구성: 평면 아래 층 제목(지하6층 평면도 등)이 있으면 그것으로, 없으면 같은 평면을 한 번씩(면적표가 있으면 나중에 면적표로 다시 묶음)
-  if (!S.rows.length || S.rows.some(r => !S.plans.has(r.plan))) { S.rows = rowsFromTitles() || []; if (!S.rows.length) defaultRows(); }
+  if (!S.rows.length || S.rows.some(r => !S.plans.has(r.plan))) { S.rows = rowsFromTitles() || []; S.titleRows0 = S.rows.length ? S.rows.map(r => ({ ...r })) : null; if (!S.rows.length) defaultRows(); else titleRowsLevels(); }
   if (S.multi && S.bi >= 0) {
     saveCur();
     if (S.multiLoading) {
@@ -1615,11 +1637,11 @@ function singleChk() {
     // 입면도 레벨 대조: 1층 바닥 기준 각 층 바닥 높이를 입면도 EL 차와 비교
     const E = S.elvLv && S.elvLv.floors, e1 = E && E.find(x => x.k === 1), fno = n => C.floorNo ? C.floorNo(n) : null;
     let ed = null; if (e1 && g) { for (const f of fl) { const k = fno(f.name), ef = k != null && E.find(x => x.k === k); if (!ef) continue; const d = Math.abs((f.z - g.z) / 1000 - (ef.v - e1.v)); if (!ed || d > ed.d) ed = { d, n: f.name }; } }
-    const useE = S.lvSrc === 'elev' && !hasLv, eOk = ed && ed.d < 0.15;
+    const useE = S.lvSrc === 'elev', eOk = ed && ed.d < 0.15;
     const st = !oh ? 'warn' : hasLv || useE ? (Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5) && (!ed || eOk) ? 'ok' : 'warn' : 'warn';
-    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (hasLv ? (S.lvSrc === 'both' ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
+    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : ' / 설계개요 높이 없음') + (hasLv && !useE ? (S.lvSrc === 'both' && S.lvAgree ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE && hasLv ? ' · 층고는 입면도 층별 레벨(단면도 레벨로는 기준층 간격을 찾지 못함)' + (S.elvGap && S.elvGap.length ? ` · 입면도에 없는 ${S.elvGap.map(k => k + '층').join('·')}은 위아래 레벨 차를 나눠 추정` : '') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
       + (ed ? (useE ? '' : eOk ? ` · 입면도 레벨과 일치(${E.length}개 층, 최대 차 ${ed.d.toFixed(2)}m)` : ` · 입면도 레벨과 ${ed.n}에서 ${ed.d.toFixed(2)}m 차 → 층고 확인`) : E ? ' · 입면도 레벨은 1층 바닥 표기가 없어 대조 못 함' : ''), null,
-      `지상 ${h.toFixed(1)}m` + (oh ? ` (개요 ${oh}m)` : '') + (hasLv ? ' · 단면도 레벨' : useE ? ' · 입면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
+      `지상 ${h.toFixed(1)}m` + (oh ? ` (개요 ${oh}m)` : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
   return out;
 }
 // ── 배치도에서 보기(2D 근거): 워커가 추린 배치도 선(S.siteBg) 위에 대지 경계·건물 위치·시설·레벨을 겹쳐 그림 ──
@@ -2082,7 +2104,8 @@ function readDocs(list) {
   docW = xSend(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
   docW.onmessage = ev => { const m = ev.data; if (m.type !== 'doc') return; S.docs.push(m); S.docBusy = Math.max(0, S.docBusy - 1);
     if (m.lv && (!S.elvLv || m.lv.floors.length > S.elvLv.floors.length)) { S.elvLv = { ...m.lv, name: m.name };
-      if (!S.multi && S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); } }
+      if (!S.multi && S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); }
+      else if (S.plans.size && titleRowsLevels()) { renderRows(); updateScene(); showTotal(); } }
     if (!S.docBusy) { try { docW.terminate(); } catch (e) {} docW = null; }
     renderChk(); };
   docW.onerror = () => { S.docBusy = 0; renderChk(); };
