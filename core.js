@@ -1623,19 +1623,40 @@ export function footprintBest(flat, box, walls, ids, opt = {}) {
   const ew = envelopeWalls(flat, box, ids); if (!ew.rects.length) return { ...fp, src: 'wall' };
   const f2 = footprint(box, ew, { ...opt, close: opt.close || 3000, open: 1500 });
   if (!(ar(f2.polys) > a0 * 1.3)) return { ...fp, src: 'wall' };
-  const th = dominantAngle(ew);
-  return { ...f2, polys: f2.polys.map(P => orthoClean(P, th, 1500)), src: 'envelope' };
+  const th = dominantAngle(ew), keep = sideAngles(ew, th);
+  return { ...f2, polys: f2.polys.map(P => orthoClean(P, th, 1500, keep)), src: 'envelope' };
 }
-// 외장 선으로 만든 외곽 다듬기: 비스듬한 변은 직각 꺾임으로, 1.5m 미만의 작은 턱은 없앰
-function orthoClean(P0, th, minStep) {
+// 주 방향 말고도 외장 선 길이의 10% 이상이 놓인 방향(돌아간 날개 동 등): 주 방향 기준 0~90° 각도(도)
+function sideAngles(walls, th) {
+  const H = new Float64Array(90); let tot = 0;
+  for (const r of walls.rects) { const dx = r[2] - r[0], dy = r[3] - r[1], L = Math.hypot(dx, dy); if (L < 1000) continue;
+    let a = (Math.atan2(dy, dx) - th) * 180 / Math.PI; a = ((a % 90) + 90) % 90; H[Math.round(a) % 90] += L; tot += L; }
+  const out = [];
+  for (let i = 0; i < 90; i++) { const w = H[(i + 89) % 90] + H[i] + H[(i + 1) % 90];
+    if (Math.min(i, 90 - i) > 5 && w >= tot * 0.1 && H[i] >= H[(i + 89) % 90] && H[i] >= H[(i + 1) % 90]) out.push(i); }
+  return out;
+}
+// 외장 선으로 만든 외곽 다듬기: 비스듬한 변은 직각 꺾임으로(외장 선이 그 방향으로 많이 놓였으면 그대로 둠), 1.5m 미만의 작은 턱은 없앰
+function orthoClean(P0, th, minStep, keep = []) {
   if (P0.length < 4) return P0;
   const c = Math.cos(-th), s = Math.sin(-th), R = q => [c * q[0] - s * q[1], s * q[0] + c * q[1]], Rb = q => [c * q[0] + s * q[1], -s * q[0] + c * q[1]];
   let P = P0.map(R); if (area(P) < 0) P.reverse();
+  // 0) 외장 선이 많이 놓인 비스듬한 방향(keep)을 톱니처럼 따라간 짧은 변들은 한 변으로 폄
+  const agOf = (a, b) => { let g = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; return ((g % 90) + 90) % 90; };
+  const onKeep = (a, b) => keep.some(k => Math.min(Math.abs(agOf(a, b) - k), 90 - Math.abs(agOf(a, b) - k)) <= 5);
+  if (keep.length) for (let it = 0; it < 2000 && P.length > 4; it++) {
+    let hit = -1;
+    for (let i = 0; i < P.length; i++) { const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      if (L < 1 || !onKeep(a, c) || onKeep(a, b) && onKeep(b, c)) continue;
+      if (Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / L <= 1200) { hit = i; break; } }
+    if (hit < 0) break; P.splice(hit, 1);
+  }
   // 1) 직각화: 비스듬한 변은 바깥쪽 모서리로 꺾음(반시계 기준 오른쪽이 바깥)
   const Q = [];
   for (let i = 0; i < P.length; i++) {
     const a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1];
     Q.push(a);
+    if (keep.length && onKeep(a, b)) continue;
     if (Math.abs(dx) > 150 && Math.abs(dy) > 150) { const c1 = [b[0], a[1]], c2 = [a[0], b[1]]; const cr = (b[0] - a[0]) * (c1[1] - a[1]) - (b[1] - a[1]) * (c1[0] - a[0]); Q.push(cr < 0 ? c1 : c2); }
   }
   // 거의 수평/수직인 변은 좌표를 맞춤

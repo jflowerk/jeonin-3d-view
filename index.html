@@ -1822,33 +1822,68 @@ function nextB(i) {
   renderBld();
 }
 // 평면 주기(1층 평면도·지붕 평면도 등)로 층 구성: 지붕 평면과 제목 없는 작은 부분 평면은 뺌
-function rowsFromTitles() {
-  const items = []; let maxA = 0;
-  for (const c of S.clusters) { const p = S.plans.get(c.id); if (!p) continue; const a = p.slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0); maxA = Math.max(maxA, a); items.push({ id: c.id, p, a }); }
-  const rows = [];
-  for (const it of items) {
-    const t = (it.p.titles || []).join(' '), m = t.match(/(지하\s*)?(\d+)\s*층/);
-    if (!m) continue;
-    const n = +m[2], name = m[1] ? 'B' + n : n + 'F', ord = m[1] ? -n : n;
-    const o = rows.find(r => r.name === name); if (o) { o.parts.push(it.id); o.a += it.a; continue; }
-    rows.push({ name, ord, plan: it.id, a: it.a, parts: [it.id] });
+// 범위 제목 풀기: '기준층 평면도 (A동, B동:18F~33F / E동: 18F~30F)' → [{names:[A,B],lo:18,hi:33},{names:[E],lo:18,hi:30}], '지상11~14층' → [{names:[],lo:11,hi:14}]
+function rangeSpec(t) {
+  const out = [];
+  for (const seg of String(t).split(/[\/;]/)) {
+    const m = seg.match(/(지하\s*)?(\d+)\s*(?:F|층)?\s*~\s*(지하\s*)?(\d+)\s*(?:F|층)/i); if (!m) continue;
+    const a = m[1] ? -m[2] : +m[2], b = (m[3] || m[1]) ? -m[4] : +m[4];
+    out.push({ names: [...seg.slice(0, m.index).matchAll(/([A-Z0-9]+|[가-힣])\s*동/gi)].map(x => x[1].toUpperCase()), lo: Math.min(a, b), hi: Math.max(a, b) });
   }
-  if (!rows.length) return null;
-  rows.sort((a, b) => a.ord - b.ord);
-  // 같은 층 제목 조각 중 가장 큰 조각의 5% 미만인 작은 조각(같은 장의 상세·부분 그림)은 뺌
-  for (const r of rows) if (r.parts.length > 1) { const A = id => items.find(it => it.id === id).a, mx = Math.max(...r.parts.map(A)); r.parts = r.parts.filter(id => A(id) >= mx * 0.05); r.plan = r.parts[0]; r.a = r.parts.reduce((t, id) => t + A(id), 0); }
-  // 같은 층 제목의 조각들은 하나의 평면으로 합침(각 조각의 정렬 이동을 미리 적용)
-  for (const r of rows) if (r.parts.length > 1) {
+  return out.length ? out : null;
+}
+// 층 제목으로 층 줄 만들기. 한 층 제목('지상3층 평면도')은 그 층, 범위 제목은 범위 안 모든 층(동별 범위면 그 동 조각만),
+// '옥탑 평면도' 조각은 같은 동의 맨 위층 바로 위(동을 모르면 전체 맨 위층 위)
+function rowsFromTitles() {
+  const items = [];
+  for (const c of S.clusters) { const p = S.plans.get(c.id); if (!p) continue; const a = p.slabs.reduce((t, q) => t + Math.abs(polyArea(q)), 0); items.push({ id: c.id, p, a }); }
+  const A = id => items.find(it => it.id === id).a;
+  const single = new Map(), ranged = new Map(), ph = [], notes = [];
+  const add = (M, ord, id) => { (M.get(ord) || M.set(ord, []).get(ord)).push(id); };
+  for (const it of items) {
+    const t = (it.p.titles || []).join(' '), tz = t.replace(/\s/g, '');
+    const R = rangeSpec(t);
+    if (R) {
+      const all = [...new Set(R.flatMap(r => r.names))], d = (it.p.dongs || []).find(q => all.includes(q.n));
+      if (all.length && !d) notes.push(`${it.id}: 동 이름을 못 찾아 범위 전체에 넣음`);
+      for (const r of R) if (!all.length || !d || r.names.includes(d.n)) for (let n = r.lo; n <= r.hi; n++) if (n) add(ranged, n, it.id);
+      it.dong = d && d.n; continue;
+    }
+    if (/^옥탑(\d+층)?평면/.test(tz) || (/^옥탑/.test(tz) && !/지붕/.test(tz) && !/\d+층/.test(tz))) { ph.push(it); continue; }
+    const m = t.match(/(지하\s*)?(\d+)\s*층/); if (!m) continue;
+    add(single, m[1] ? -(+m[2]) : +m[2], it.id);
+  }
+  // 한 층 제목이 있는 층은 그 평면을 씀(범위 제목보다 우선)
+  const F = new Map(single); for (const [n, ids] of ranged) if (!F.has(n)) F.set(n, ids);
+  if (!F.size) return null;
+  // 옥탑: 같은 동(범위 제목 조각의 동 이름)의 맨 위층 위, 동을 모르면 전체 맨 위층 위
+  if (ph.length) { const top = Math.max(...F.keys()), dongTop = new Map();
+    for (const [n, ids] of F) for (const id of ids) { const it = items.find(x => x.id === id); if (it.dong) dongTop.set(it.dong, Math.max(dongTop.get(it.dong) || -99, n)); }
+    for (const it of ph) { const d = (it.p.dongs || []).find(q => dongTop.has(q.n)), n = (d ? dongTop.get(d.n) : top) + 1; F.set(n, (F.get(n) || []).concat(it.id)); it.ph = true; } }
+  const maxReal = Math.max(...[...single.keys(), ...ranged.keys()]);
+  let rows = [...F.entries()].sort((a, b) => a[0] - b[0]).map(([n, ids]) => {
+    // 같은 층 조각 중 가장 큰 조각의 5% 미만인 작은 조각(같은 장의 상세·부분 그림)은 뺌
+    const mx = Math.max(...ids.map(A)), parts = [...new Set(ids)].filter(id => A(id) >= mx * 0.05);
+    return { n, name: n < 0 ? 'B' + -n : n > maxReal ? '옥탑' : n + 'F', parts, single: single.has(n) };
+  });
+  // 여러 조각은 하나의 평면으로 합침(각 조각의 정렬 이동을 미리 적용). 같은 조각 묶음은 같은 평면을 다시 씀
+  for (const r of rows) { r.plan = r.parts[0]; if (r.parts.length < 2) continue;
+    const id = r.parts.join('+'); r.plan = id; if (S.plans.has(id)) continue;
     const ps = r.parts.map(id => S.plans.get(id)), sh = (p, P) => P.map(q => [q[0] + p.shift.dx, q[1] + p.shift.dy]);
-    const id = r.parts.join('+'), m = { id, titles: ps[0].titles, void: ps.some(p => p.void), parts: r.parts, R: ps[0].R, grid: ps[0].grid, gridN: ps[0].gridN, rooms: [], shift: { dx: 0, dy: 0, how: '조각 합침' },
+    const m = { id, titles: ps[0].titles, void: ps.some(p => p.void), parts: r.parts, R: ps[0].R, grid: ps[0].grid, gridN: ps[0].gridN, rooms: [], shift: { dx: 0, dy: 0, how: '조각 합침' },
       box: { x0: Math.min(...ps.map(p => p.box.x0 + p.shift.dx)), y0: Math.min(...ps.map(p => p.box.y0 + p.shift.dy)), x1: Math.max(...ps.map(p => p.box.x1 + p.shift.dx)), y1: Math.max(...ps.map(p => p.box.y1 + p.shift.dy)) },
       walls: { rects: ps.flatMap(p => p.walls.rects.map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: ps.flatMap(p => (p.walls.cols || []).map(P => sh(p, P))) },
       wallsX: { rects: ps.flatMap(p => ((p.wallsX && p.wallsX.rects) || []).map(rc => rc.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx)))), cols: ps.flatMap(p => ((p.wallsX && p.wallsX.cols) || []).map(P => sh(p, P))) },
       openPts: ps.every(p => Array.isArray(p.openPts)) ? ps.flatMap(p => p.openPts.map((v, i) => v + (i % 2 ? p.shift.dy : p.shift.dx))) : undefined,
       slabs: ps.flatMap(p => p.slabs.map(P => sh(p, P))) };
-    S.plans.set(id, m); r.plan = id;
-  }
-  return rows.map(r => ({ name: r.name, plan: r.plan, rep: 1, h: S.typH }));
+    S.plans.set(id, m); }
+  // 범위 제목에서 온 연속 층이 같은 평면이면 한 줄로(반복 수)
+  const out = [];
+  for (const r of rows) { const l = out[out.length - 1];
+    if (l && !r.single && !l.single && l.plan === r.plan && r.n === l.n + l.rep && r.n > 0 && r.name !== '옥탑') { l.rep++; continue; }
+    out.push({ ...r, rep: 1 }); }
+  S.titleNote = notes.length ? notes.join(' · ') : '';
+  return out.map(r => ({ name: r.name, plan: r.plan, rep: r.rep, h: S.typH }));
 }
 // 1층(지상 첫 층) 외곽: 동 자체 좌표(정렬 이동 포함, mm)
 function groundOutline(B) {
@@ -2137,6 +2172,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     <li>여러 동이면 동마다 평면도 파일을 따로 두고, 파일 이름에 동 이름을 넣어 주세요.</li>
     <li>PDF는 읽지 못합니다. DWG(또는 DXF)가 든 폴더를 골라 주세요.</li>
     <li>외부참조(XREF)는 폴더 안 같은 이름의 DWG로 찾아 읽습니다. 지하층·지상층처럼 한 건물의 평면도가 여러 파일이면 합쳐 읽습니다.</li>
+    <li>층은 평면 아래 제목으로 정합니다. '기준층 평면도 (A동, B동:18F~33F / E동:18F~30F)'처럼 범위가 있으면 그 층들을 반복하고, 동 이름이 있으면 그 동 조각만 쌓습니다. 한 장에 여러 평면이 있으면 장 테두리(같은 크기 사각형)로 장을 나눠 제목을 짝짓습니다.</li>
     <li>역할이 틀리게 나뉘면 읽은 뒤 목록에서 바꿀 수 있습니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:space-between">

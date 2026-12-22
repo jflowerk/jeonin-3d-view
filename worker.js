@@ -45,6 +45,34 @@ async function parse(buf, name) {
   if (x.xused.length || x.xmiss.length) post('xref', { name, used: x.xused, miss: x.xmiss });
   return x;
 }
+// 도면 틀(장 테두리) 찾기: 축에 나란한 긴 선으로 된 사각형 중 같은 크기가 2번 이상 나오고, 평면 조각을 가장 많이 담는 크기
+function findFrames(flat, info) {
+  if (info.length < 2) return [];
+  const dims = info.map(p => Math.max(p.box.x1 - p.box.x0, p.box.y1 - p.box.y0)).sort((a, b) => a - b), minL = dims[dims.length >> 1];
+  const S = flat.seg, n = flat.segL.length, H = new Map(), V = [], tol = Math.max(50, minL * 0.01), k = v => Math.round(v / tol);
+  for (let i = 0; i < n; i++) {
+    const ax = S[i * 4], ay = S[i * 4 + 1], bx = S[i * 4 + 2], by = S[i * 4 + 3];
+    if (Math.abs(by - ay) < 1 && Math.abs(bx - ax) >= minL) { const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), key = k(x0) + ',' + k(x1); (H.get(key) || H.set(key, { x0, x1, ys: [] }).get(key)).ys.push(ay); }
+    else if (Math.abs(bx - ax) < 1 && Math.abs(by - ay) >= minL * 0.5) V.push([ax, Math.min(ay, by), Math.max(ay, by)]);
+  }
+  if (V.length > 200000) return [];
+  const hasV = (x, y0, y1) => V.some(v => Math.abs(v[0] - x) < tol && Math.abs(v[1] - y0) < tol && Math.abs(v[2] - y1) < tol);
+  const rects = [];
+  for (const h of H.values()) {
+    const ys = [...new Set(h.ys.map(y => Math.round(y)))].sort((a, b) => a - b).filter((y, i, a) => !i || y - a[i - 1] > tol);
+    for (let i = 0; i + 1 < ys.length; i++) if (hasV(h.x0, ys[i], ys[i + 1]) && hasV(h.x1, ys[i], ys[i + 1])) rects.push({ x0: h.x0, x1: h.x1, y0: ys[i], y1: ys[i + 1] });
+  }
+  const sz = new Map();
+  for (const r of rects) { const key = k(r.x1 - r.x0) + ',' + k(r.y1 - r.y0); (sz.get(key) || sz.set(key, []).get(key)).push(r); }
+  let best = null, bestN = 0;
+  for (const rs of sz.values()) {
+    if (rs.length < 2) continue;
+    const n = info.filter(p => rs.some(r => p.box.x0 >= r.x0 - tol && p.box.x1 <= r.x1 + tol && p.box.y0 >= r.y0 - tol && p.box.y1 <= r.y1 + tol)).length;
+    if (n >= 2 && (n > bestN || (n === bestN && best && (rs[0].x1 - rs[0].x0) > (best[0].x1 - best[0].x0)))) { best = rs; bestN = n; }
+  }
+  return best || [];
+}
+
 function parse0(buf, name) {
   const isDxf = /\.dxf$/i.test(name);
   const dwg = lib.dwg_read_data(new Uint8Array(buf), isDxf ? Dwg_File_Type.DXF : Dwg_File_Type.DWG);
@@ -256,23 +284,34 @@ self.onmessage = async ev => {
           core: C.anchorPoints(flat, c, ids.core || []), grid: C.gridLines(flat, c, ids.grid || []) });
       }
       // 층 제목 묶기: 제목 없는 조각 평면은 같은 장 아래의 'N층 평면도' 제목에 붙임(한 층이 여러 조각)
-      const FT = /^(지하|지상)?(\d+)층평면/;
-      const ft = flat.texts.filter(t => FT.test(String(t.t).replace(/\s/g, '')));
+      // 층 제목: 'N층 평면도', 범위 제목('기준층 평면도 (A동:18F~33F)', '지상11~14층 평면도'), '옥탑(N층) 평면도'(옥탑지붕 평면도는 지붕이라 아님)
+      const FT = { test: s => /^(지하|지상)?(\d+)층평면/.test(s) || (/평면/.test(s) && /\d+(F|층)?~(지하|지상)?\d+(F|층)/i.test(s)) || /^옥탑(\d+층)?평면/.test(s) };
+      let ft = flat.texts.filter(t => FT.test(String(t.t).replace(/\s/g, '')));
+      if (ft.some(t => !String((flat.layerNames || [])[t.l] || '').includes('|'))) ft = ft.filter(t => !String((flat.layerNames || [])[t.l] || '').includes('|'));
+      // 도면 틀(장 테두리): 같은 크기 사각 테두리가 2번 이상 반복되고 평면 조각을 가장 많이 담는 것. 조각과 제목은 같은 장 안에서만 짝지음
+      const frames = findFrames(flat, info), frameOf = (x, y) => frames.find(f => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1) || null;
+      for (const p of info) p.frame = frameOf((p.box.x0 + p.box.x1) / 2, (p.box.y0 + p.box.y1) / 2);
+      const inF = (t, f) => !f || frameOf(t.x, t.y) === f;
       // 평면 둘레 글자 중 '층 제목'으로 인정하는 것: N층·NF로 시작, 지붕·옥탑으로 시작하거나 지붕으로 끝남
       // ('1단용-지붕형' 같은 기호 설명이나 '(PIT평면도)' 같은 참조 표시는 제목이 아님)
       const OWN = t => /^(지하|지상)?\s*\d+\s*(~\s*\d+\s*)?(층|F\b)|^(옥탑|지붕|ROOF|PH\b|펜트)|지붕$/i.test(String(t).trim());
       // 모든 'OO 평면도' 제목(PIT·기준층 평면도 포함): 가장 가까운 제목이 층 제목일 때만 그 층으로 봄
-      const st = flat.texts.filter(t => String(t.t).length <= 60 && /평면도/.test(t.t));
+      // 외부참조 안의 '평면도' 글자는 참조 도면 자신의 표시(장마다 같은 자리에 겹쳐 있음)라, 이 도면에 제목이 있으면 후보에서 뺌
+      const isX = t => String((flat.layerNames || [])[t.l] || '').includes('|');
+      let st = flat.texts.filter(t => String(t.t).length <= 60 && /평면도/.test(t.t));
+      if (st.some(t => !isX(t))) st = st.filter(t => !isX(t));
       for (const p of info) {
         const own = p.titles.find(OWN);
         const cx = (p.box.x0 + p.box.x1) / 2;
         // 제목은 평면 아래에 있음. 찾는 거리는 평면 크기에 비례(큰 평면을 작은 축척으로 그린 장은 제목이 더 멀리 있음)
         const bw = p.box.x1 - p.box.x0, bh = p.box.y1 - p.box.y0;
-        const near = q => q.filter(t => t.y < p.box.y0 + 2000 && p.box.y0 - t.y < Math.max(60000, 0.7 * bh) && Math.abs(t.x - cx) < Math.max(150000, 0.6 * bw)).sort((a, b) => Math.hypot(a.x - cx, a.y - p.box.y0) - Math.hypot(b.x - cx, b.y - p.box.y0));
+        const near = q => q.filter(t => t.y < p.box.y0 + 2000 && (p.frame ? inF(t, p.frame) : p.box.y0 - t.y < Math.max(60000, 0.7 * bh) && Math.abs(t.x - cx) < Math.max(150000, 0.6 * bw))).sort((a, b) => Math.hypot(a.x - cx, a.y - p.box.y0) - Math.hypot(b.x - cx, b.y - p.box.y0));
         // 가까운 제목부터 보되, 층 제목이 아닌 제목(PIT 평면도 등)이 다른 조각 바로 아래에 있으면 그 조각의 제목이므로 건너뜀
         const edge = (t, q) => Math.hypot(Math.max(0, q.box.x0 - t.x, t.x - q.box.x1), Math.max(0, q.box.y0 - t.y));
         let cand = [];
-        for (const t of near(st)) { if (FT.test(String(t.t).replace(/\s/g, ''))) { cand = [t]; break; } const d = edge(t, p); if (!info.some(q => q !== p && edge(t, q) < d)) break; }
+        // 층 제목이 아닌 제목은 조각 바로 아래(가로 범위 안)에 있을 때만 막음(장 옆 표제란의 글자는 건너뜀)
+        const under = (t, b) => t.x >= b.x0 - 0.1 * (b.x1 - b.x0) && t.x <= b.x1 + 0.1 * (b.x1 - b.x0);
+        for (const t of near(st)) { if (FT.test(String(t.t).replace(/\s/g, ''))) { cand = [t]; break; } if (!under(t, p.box)) continue; const d = edge(t, p); if (!info.some(q => q !== p && edge(t, q) < d)) break; }
         if (!own && cand[0]) { p.titles.unshift(String(cand[0].t).trim()); p.sheetTitle = [cand[0].x, cand[0].y]; }
         else if (own && cand[0]) p.sheetTitle = [cand[0].x, cand[0].y];
       }
@@ -286,17 +325,26 @@ self.onmessage = async ev => {
           const gap = (a, b) => Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1, 0);
           const solid = p => p.walls.rects.length > 0;
           // 묶는 거리는 작은 쪽 조각 크기 기준(큰 조각 옆이라고 멀리 있는 조각까지 묶지 않게)
-          for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) { if (!solid(info[i]) || !solid(info[j])) continue; const A = info[i].box, B = info[j].box, d = Math.min(Math.max(A.x1 - A.x0, A.y1 - A.y0), Math.max(B.x1 - B.x0, B.y1 - B.y0));
+          for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) { if (!solid(info[i]) || !solid(info[j]) || info[i].frame !== info[j].frame) continue; const A = info[i].box, B = info[j].box, d = Math.min(Math.max(A.x1 - A.x0, A.y1 - A.y0), Math.max(B.x1 - B.x0, B.y1 - B.y0));
             if (gap(A, B) < Math.max(20000, 0.4 * d)) gp[root(i)] = root(j); }
           const G = new Map(); info.forEach((p, i) => { const r = root(i); (G.get(r) || G.set(r, []).get(r)).push(p); });
           for (const g of G.values()) {
             const x0 = Math.min(...g.map(p => p.box.x0)), x1 = Math.max(...g.map(p => p.box.x1)), y0 = Math.min(...g.map(p => p.box.y0)), y1 = Math.max(...g.map(p => p.box.y1)), cx = (x0 + x1) / 2;
             if (!g.some(solid)) continue;
-            const c = st.filter(t => t.y < y0 + 2000 && y0 - t.y < Math.max(60000, 1.5 * (y1 - y0)) && Math.abs(t.x - cx) < Math.max(150000, x1 - x0)).sort((a, b) => Math.hypot(a.x - cx, a.y - y0) - Math.hypot(b.x - cx, b.y - y0))[0];
-            if (!c || !FT.test(String(c.t).replace(/\s/g, ''))) continue;
-            for (const p of g) if (need.includes(p) && solid(p)) { p.titles.unshift(String(c.t).trim()); p.sheetTitle = [c.x, c.y]; }
+            const gf = g[0].frame;
+            const cs = st.filter(t => t.y < y0 + 2000 && (gf ? inF(t, gf) : y0 - t.y < Math.max(60000, 1.5 * (y1 - y0)) && Math.abs(t.x - cx) < Math.max(150000, x1 - x0))).sort((a, b) => Math.hypot(a.x - cx, a.y - y0) - Math.hypot(b.x - cx, b.y - y0));
+            // 가장 가까운 층 제목. 그보다 가까운 층 제목 아닌 제목이 묶음 바로 아래에 있으면(PIT 평면도 등) 붙이지 않음
+            let c = null; for (const t of cs) { if (FT.test(String(t.t).replace(/\s/g, ''))) { c = t; break; } if (t.x >= x0 - 0.1 * (x1 - x0) && t.x <= x1 + 0.1 * (x1 - x0)) break; }
+            if (!c) continue;
+            for (const p of g) if (need.includes(p) && solid(p) && !p.sheetTitle) { p.titles.unshift(String(c.t).trim()); p.sheetTitle = [c.x, c.y]; }
           }
         } }
+      // 조각마다 가까운 동 이름 글자('지산A동', 'B동' 등): 범위 제목이 동별로 층수를 나눌 때(A동, B동:18F~33F / E동:18F~30F) 씀
+      { const dt = flat.texts.filter(t => String(t.t).length <= 12 && /([A-Z0-9]+|[가-힣])\s*동$/i.test(String(t.t).trim()));
+        for (const p of info) { const b = p.box, lim = Math.max(15000, 0.25 * Math.max(b.x1 - b.x0, b.y1 - b.y0)), out = [];
+          for (const t of dt) { const d = Math.hypot(Math.max(0, b.x0 - t.x, t.x - b.x1), Math.max(0, b.y0 - t.y, t.y - b.y1)); if (d > lim) continue;
+            const n = String(t.t).trim().match(/([A-Z0-9]+|[가-힣])\s*동$/i)[1].toUpperCase(), o = out.find(q => q.n === n); if (o) o.d = Math.min(o.d, d); else out.push({ n, d: Math.round(d) }); }
+          p.dongs = out.sort((a, c) => a.d - c.d); } }
       // 상부 오픈(통층) 표기: 같은 제목 묶음 범위 안에 긴 X자 대각선이 2개 이상
       // 같은 층 이름(지하N·N층)의 조각끼리 묶음(제목 글자 위치는 표제란 등으로 갈릴 수 있어 쓰지 않음)
       const fk = p => { const t = p.titles.join(' ').replace(/\s/g, ''); if (/지붕|ROOF|옥탑/i.test(t) && !/\d+층/.test(t)) return null; const m = t.match(/(지하)?(\d+)층/); return m ? (m[1] ? 'B' : '') + m[2] : null; };
@@ -322,7 +370,7 @@ self.onmessage = async ev => {
         ref = pool.slice().sort((a, b) => b.walls.rects.length - a.walls.rects.length)[0].id;
       }
       const al = C.alignPlans(info, ref);
-      post('built', { ref, plans: info.map(p => ({ id: p.id, titles: p.titles, void: !!p.void, sheetTitle: p.sheetTitle || null, box: p.box, walls: p.walls, wallsX: p.wallsX, openPts: p.openPts, slabs: p.slabs, R: p.R, shift: al[p.id], grid: p.grid, rooms: p.rooms, gridN: p.gridN })) });
+      post('built', { ref, plans: info.map(p => ({ id: p.id, titles: p.titles, void: !!p.void, sheetTitle: p.sheetTitle || null, box: p.box, walls: p.walls, wallsX: p.wallsX, openPts: p.openPts, slabs: p.slabs, R: p.R, shift: al[p.id], grid: p.grid, rooms: p.rooms, gridN: p.gridN, dongs: p.dongs || [] })) });
     }
   } catch (e) {
     post('error', { msg: String(e && e.message || e) });
