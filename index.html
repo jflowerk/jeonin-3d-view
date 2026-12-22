@@ -1658,7 +1658,7 @@ function singleChk() {
       `지상 ${ab} · 지하 ${bl}${ph ? ` · 옥탑 ${ph}` : ''}` + (wa != null || wb != null ? (okA && okB ? ' · 개요와 같음' : ' · 개요와 다름') : '')]); }
   // 높이(지상 1층 바닥 ~ 옥탑 제외 최상층 위)
   { const g = fl.find(f => !isB(f.name)), tops = fl.filter(f => !isB(f.name) && !isTop(f.name)), last = tops[tops.length - 1];
-    const h = g && last ? (last.z + last.h - g.z) / 1000 : 0, all = g && fl.length ? (fl[fl.length - 1].z + fl[fl.length - 1].h - g.z) / 1000 : 0;
+    const h = g && last ? (last.z + last.h - g.z) / 1000 : 0, all = S.split && g ? Math.max(...S.split.fl.map(f => f.z + f.h - g.z)) / 1000 : g && fl.length ? (fl[fl.length - 1].z + fl[fl.length - 1].h - g.z) / 1000 : 0;
     const lv = S.levels && S.levels.length, hasLv = (S.setRoles || []).some(x => x.r === 'level') && !!(S.secLv && S.secLv.list && S.secLv.list.length), oh = o && o.height;
     // 입면도 레벨 대조: 1층 바닥 기준 각 층 바닥 높이를 입면도 EL 차와 비교
     const E = S.elvLv && S.elvLv.floors, e1 = E && E.find(x => x.k === 1), fno = n => C.floorNo ? C.floorNo(n) : null;
@@ -1669,19 +1669,22 @@ function singleChk() {
     const DL = S.dongLv, sp = S.split, eds = (S.docs || []).filter(d => d.role === 'elev' && d.lv && d.lv.floors);
     const hs = (DL ? Object.entries(DL).map(([n, d]) => ({ n: n + '동', b: d.gl ?? d.L.get(1), r: d.roof })) : eds.map(d => { const F = d.lv.floors, r = F.find(x => x.k === 150), f1 = F.find(x => x.k === 1); return { n: dn(d.name), b: d.lv.gl ?? (f1 ? f1.v : null), r: r ? r.v : null }; }))
       .filter(x => x.b != null && x.r != null).map(x => ({ ...x, h: Math.round((x.r - x.b) * 100) / 100 })).sort((p, q) => q.h - p.h);
-    const fix = sp ? sp.dongs.flatMap(n => DL[n].fix.map(x => `${n}동 ${x.k}층 EL+${x.from.toFixed(2)}은 위층과 ${x.up.toFixed(2)}m 차라 표기 오류로 보고 +${x.to.toFixed(2)}로 계산`)) : [];
+    const fix = sp ? sp.dongs.flatMap(n => DL[n].fix.map(x => x.keep ? `${n}동 ${x.k}층 EL+${x.from.toFixed(2)}은 위층과 ${x.up.toFixed(2)}m 차(단면도·입면도가 같은 값이라 그대로 세움)` : `${n}동 ${x.k}층 EL+${x.from.toFixed(2)}은 위층과 ${x.up.toFixed(2)}m 차라 표기 오류로 보고 +${x.to.toFixed(2)}로 계산`).concat(DL[n].diff.length ? [`${n}동 단면도와 입면도 레벨이 다름: ${DL[n].diff.slice(0, 4).map(x => `${x.k === 150 ? '지붕' : x.k === 99 ? '옥탑' : x.k + '층'} +${x.a.toFixed(2)}/+${x.b.toFixed(2)}`).join(', ')}${DL[n].diff.length > 4 ? ` 등 ${DL[n].diff.length}곳` : ''}(단면도 값 사용)`] : [])) : [];
+    const pk = sp ? Object.entries(sp.ph) : [], phE = pk.filter(q => q[1].est).map(q => q[0]), phS = pk.filter(q => !q[1].est);
+    // 지반에서 옥탑 꼭대기까지: 제한을 넘으면 옥탑이 높이 산정에서 빠지는지 확인 필요
+    const tp = phS.map(([n]) => ({ n, v: DL[n].ph, h: Math.round((DL[n].ph - (DL[n].gl ?? DL[n].L.get(1))) * 100) / 100 })).sort((p, q) => q.h - p.h)[0], over = !!(lim && tp && tp.h > lim + 0.05);
     const hx = hs.length ? hs[0] : null, mh = hx ? hx.h : h;
     // 입면도끼리 같은 층 레벨이 0.3m 넘게 다르면, 3D는 한 도면의 레벨을 모든 동에 쓰므로 확인 필요
     let dv = null; if (!sp && (useE || S.lvSrc === 'both')) for (const d of eds) for (const x of d.lv.floors) { const u = E && x.k < 99 && E.find(q => q.k === x.k), g2 = u ? Math.abs(u.v - x.v) : 0; if (g2 > 0.3 && (!dv || g2 > dv.d)) dv = { d: g2, k: x.k, n: dn(d.name) }; }
-    const glN = (hx ? ` · 지반~지붕(${DL ? '입면도·단면도' : '입면도'}): ${hs.map(x => `${x.n} ${x.h.toFixed(1)}m(EL+${x.b.toFixed(2)}→+${x.r.toFixed(2)})`).join(', ')}` : '')
-      + (lim ? ` · 개요 ${lim}m는 법정 제한값: ${mh <= lim + 0.05 ? `가장 높은 곳 ${mh.toFixed(1)}m로 제한 안` : `가장 높은 곳 ${mh.toFixed(1)}m로 제한을 넘음 → 확인`}(옥탑 제외)` : '')
-      + (dv ? ` · 3D는 ${dn(S.elvLv.name)} 입면도 레벨을 모든 동에 적용(동마다 다름: ${dv.n} ${dv.k}층 ${dv.d.toFixed(2)}m 차)` : '')
-      + (sp ? ` · 3D는 동마다 그 동 레벨로 세움(${sp.dongs.join('·')}동, 1층 바닥 높이 차 포함, 옥탑 층고 3.5m 가정)` : '') + (fix.length ? ` · 도면 확인: ${fix.join(', ')}` : '') + (sp && sp.notes.length ? ` · ${sp.notes.join(', ')}` : '');
+    const glN = (hx ? ` · 지반~지붕(${DL ? '단면도 우선' : '입면도'}): ${hs.map(x => `${x.n} ${x.h.toFixed(1)}m(EL+${x.b.toFixed(2)}→+${x.r.toFixed(2)})`).join(', ')}` : '')
+      + (lim ? ` · 개요 ${lim}m는 법정 제한값: ${mh <= lim + 0.05 ? `가장 높은 곳 ${mh.toFixed(1)}m로 제한 안` : `가장 높은 곳 ${mh.toFixed(1)}m로 제한을 넘음 → 확인`}(옥탑 제외)` + (over ? ` · 옥탑 꼭대기까지는 ${tp.n}동 ${tp.h.toFixed(1)}m(EL+${tp.v.toFixed(2)})로 ${lim}m를 넘음 → 옥탑이 높이 산정에서 빠지는지 확인` : '') : '')
+      + (dv ? ` · 3D는 ${dn(S.elvLv.name)} ${DL ? '' : '입면도 '}레벨을 모든 동에 적용(동마다 다름: ${dv.n} ${dv.k}층 ${dv.d.toFixed(2)}m 차)` : '')
+      + (sp ? ` · 3D는 동마다 그 동 레벨로 세움(${sp.dongs.join('·')}동, 1층 바닥 높이 차 포함)` + (phS.length ? ` · 옥탑은 단면도 지붕 위 가장 높은 SL까지(${phS.map(([n, q]) => `${n} ${q.h.toFixed(1)}m`).join(' · ')})` : '') + (phE.length ? ` · ${phE.join('·')}동 옥탑 층고는 3.5m 가정` : '') : '') + (fix.length ? ` · 도면 확인: ${fix.join(', ')}` : '') + (sp && sp.notes.length ? ` · ${sp.notes.join(', ')}` : '');
     const hit = oh ? Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 || hx && Math.abs(hx.h - oh) < 1.5 : lim ? mh <= lim + 0.05 : false;
-    const st = (hasLv || useE) && hit && (!ed || eOk) && !dv && !fix.length ? 'ok' : 'warn';
-    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : lim ? ` / 개요 법정 높이 제한 ${lim}m` : ' / 설계개요 높이 없음') + (hasLv && !useE ? (S.lvSrc === 'both' && S.lvAgree ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE && hasLv ? ' · 층고는 입면도 층별 레벨(단면도 레벨로는 기준층 간격을 찾지 못함)' + (S.elvGap && S.elvGap.length ? ` · 입면도에 없는 ${S.elvGap.map(k => k + '층').join('·')}은 위아래 레벨 차를 나눠 추정` : '') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
+    const st = (hasLv || useE) && hit && (!ed || eOk) && !dv && !fix.length && !over && !phE.length ? 'ok' : 'warn';
+    out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : lim ? ` / 개요 법정 높이 제한 ${lim}m` : ' / 설계개요 높이 없음') + (DL && sp ? ' · 층고는 동별 단면도 층 레벨(단면도에 없는 층만 입면도)' : hasLv && !useE ? (S.lvSrc === 'both' && S.lvAgree ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE && hasLv ? ' · 층고는 입면도 층별 레벨(단면도 레벨로는 기준층 간격을 찾지 못함)' + (S.elvGap && S.elvGap.length ? ` · 입면도에 없는 ${S.elvGap.map(k => k + '층').join('·')}은 위아래 레벨 차를 나눠 추정` : '') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
       + glN + (ed ? (useE ? '' : eOk ? ` · 입면도 레벨과 일치(${E.length}개 층, 최대 차 ${ed.d.toFixed(2)}m)` : ` · 입면도 레벨과 ${ed.n}에서 ${ed.d.toFixed(2)}m 차 → 층고 확인`) : E ? ' · 입면도 레벨은 1층 바닥 표기가 없어 대조 못 함' : ''), null,
-      `지상 ${h.toFixed(1)}m` + (hs.length > 1 ? ` · 최고 ${hx.n} ${hx.h.toFixed(1)}m` : '') + (oh ? ` (개요 ${oh}m)` : lim ? ` (제한 ${lim}m ${mh <= lim + 0.05 ? '안' : '초과'})` : '') + (dv ? ' · 동별 레벨 다름' : sp ? ' · 동별 층고 적용' : '') + (fix.length ? ` · 레벨 표기 확인 ${fix.length}곳` : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
+      `지상 ${h.toFixed(1)}m` + (hs.length > 1 ? ` · 최고 ${hx.n} ${hx.h.toFixed(1)}m` : '') + (oh ? ` (개요 ${oh}m)` : lim ? ` (제한 ${lim}m ${mh <= lim + 0.05 ? '안' : '초과'})` : '') + (dv ? ' · 동별 레벨 다름' : sp ? ' · 동별 층고 적용' : '') + (fix.length ? ` · 레벨 표기 확인 ${fix.length}곳` : '') + (over ? ' · 옥탑 포함 시 제한 초과' : '') + (DL && sp ? (Object.values(DL).some(d => S.docs.some(x => x.role === 'sec' && d.src.includes(x.name))) ? ' · 단면도 레벨' : ' · 입면도 레벨') : useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
   return out;
 }
 // ── 배치도에서 보기(2D 근거): 워커가 추린 배치도 선(S.siteBg) 위에 대지 경계·건물 위치·시설·레벨을 겹쳐 그림 ──
@@ -1757,7 +1760,7 @@ function renderChk() {
     const xu = new Set(), xm = new Set(); for (const v of Object.values(S.xref || {})) { v.used.forEach(n => xu.add(n)); v.miss.forEach(n => xm.add(n)); }
     const nX = (S.setRoles || []).filter(r => r.r === 'planx').length;
     const xTxt = (nX ? ` · 같은 건물 다른 층 평면도 ${nX}개 합쳐 읽음` : '') + (xu.size || xm.size ? ` · 외부참조 ${xu.size}개 함께 읽음` + (xm.size ? `, 폴더에 없어 못 읽음 ${xm.size}개(${[...xm].slice(0, 6).join(', ')}${xm.size > 6 ? ' 등' : ''}) → 이 파일을 연결한 폴더(하위 폴더 포함) 안에 넣거나 CAD에서 바인드해 주세요` : '') : '');
-    items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length || xm.size ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? (S.docBusy ? ' (입면·마감 읽는 중)' : ` (입면도 층 레벨 ${S.elvLv ? S.elvLv.floors.length + '개 층' : '못 찾음'} · 외부 마감·창호 문구는 벽·외피 항목에 참고로 표시)`) : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨(없는 층은 가정값)' : ' → 층고·높이는 가정값') : '') + xTxt, null,
+    items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length || xm.size ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? (S.docBusy ? ' (입면·마감 읽는 중)' : ` (${S.dongLv ? '동별 단면도·입면도' : '입면도'} 층 레벨 ${S.elvLv ? S.elvLv.floors.length + '개 층' : '못 찾음'} · 외부 마감·창호 문구는 벽·외피 항목에 참고로 표시)`) : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨(없는 층은 가정값)' : ' → 층고·높이는 가정값') : '') + xTxt, null,
       (miss.length ? `없음: ${miss.join('·')}` : '필수 도면 모두 있음') + ` · 평면도 ${n('plan')}개` + (n('elev') ? ` · 입면도 ${n('elev')}개` : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨' : ' → 층고는 가정값') : '') + (xm.size ? ` · 외부참조 ${xm.size}개 없음` : '')]); }
   // 2 규모 기준값
   if (S.ov) { const o = S.ov; items.push(['ok', `규모 기준값 (설계개요 ${o.sheet || ''})`, `대지 ${f2(o.site)}㎡ · 건축 ${f2(o.bldgArea)}㎡ · 연면적 ${f2(o.gfa)}㎡ · 건폐율 ${o.bcr ?? '—'}% · 용적률 ${o.far ?? '—'}% · ${o.floors ? o.floors.text : ''} · 높이 ${o.height ?? '—'}m${o.heightLimit ? `(법정 제한 ${o.heightLimit}m)` : ''} · 동 ${(o.bldgs || []).filter(b => b.kind === 'main').length}개 + 부속 ${(o.bldgs || []).filter(b => b.kind === 'annex').length}개` + (o.sheets && o.sheets.length > 1 ? ` (개요 ${o.sheets.length}장 중 ${o.sheet} 사용)` : ''), null,
@@ -2112,11 +2115,11 @@ function renderSet() {
   $('setTbl').innerHTML = tb(used) + (skip.length ? `<details style="margin-top:4px"${wasOpen ? ' open' : ''}><summary class="hint" style="cursor:pointer">사용 안 함 ${skip.length}개</summary>${tb(skip)}</details>` : '') + (S.setNote ? `<p class="hint" style="margin-top:4px">${esc(S.setNote)}</p>` : '');
   $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'planx' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
 }
-// 단면도가 동별로 여러 장이고 입면도도 동별이면 단면도도 모두 글자만 읽음(동별 지하층·지붕 레벨). 단면도가 한 장이면 지금처럼 그 한 장만
+// 단면도가 동별로 여러 장이면 모두 글자만 읽음(동별 층고의 첫 번째 근거, 입면도는 없어도 됨). 단면도가 한 장이면 지금처럼 그 한 장만
 function dongSecs() {
   if (S.set.filter(x => x.role === 'plan').length > 1) return [];
-  const dn = x => C.dongNames(x.f.name), el = new Set(S.set.filter(x => x.role === 'elev').flatMap(dn)), c = S.set.filter(x => !x.dup && (x.role === 'level' || x.role === 'skip' && x.sc && x.sc.level >= 5) && dn(x).some(n => el.has(n)));
-  return el.size > 1 && c.length > 1 ? c.map(x => ({ f: x.f, role: 'sec' })) : [];
+  const dn = x => C.dongNames(x.f.name), c = S.set.filter(x => !x.dup && (x.role === 'level' || x.role === 'skip' && x.sc && x.sc.level >= 5) && dn(x).length), all = new Set(c.concat(S.set.filter(x => x.role === 'elev')).flatMap(dn));
+  return all.size > 1 && c.length > 1 ? c.map(x => ({ f: x.f, role: 'sec' })) : [];
 }
 function runSet() {
   const get = r => (S.set.find(x => x.role === r) || {}).f;
@@ -2143,11 +2146,13 @@ function runSet() {
 $('setRun').onclick = runSet;
 // 입면도·마감도면: 본 작업 워커와 따로 읽음(평면 읽기를 기다리지 않고, 동별로 워커를 다시 만들어도 끊기지 않게)
 let docW = null;
-// 층 줄의 기준이 될 입면도 레벨 고르기: 층이 가장 많은 입면도. 동별 도면이 둘 이상이면 그 동의 단면도로 지하층 등을 채운 것
+// 층 줄의 기준이 될 레벨 고르기: 층이 가장 많은 입면도. 동별 도면이 둘 이상이면 동별 레벨(단면도 우선, 빠진 층은 입면도)
 function pickLv(m) {
   const D = C.dongLevels(S.docs), multi = Object.keys(D).length > 1, elv = S.docs.filter(d => d.role === 'elev' && d.lv); let b = null; for (const d of elv) if (!b || d.lv.floors.length > b.lv.floors.length) b = d;
-  S.dongLv = multi ? D : null; if (!b) return false;
-  const n = multi && C.dongNames(b.name).find(q => D[q]), fl = n ? [...D[n].L].sort((p, q) => p[0] - q[0]).map(([k, v]) => ({ k, v })) : b.lv.floors, sig = b.name + JSON.stringify(fl.map(f => [f.k, f.v]));
+  S.dongLv = multi ? D : null;
+  // 동별이면 층이 가장 많은(같으면 지붕이 가장 높은) 동의 레벨을 기준 줄로. 단면도가 우선(core dongLevels)
+  const n = multi && Object.keys(D).sort((p, q) => D[q].L.size - D[p].L.size || (D[q].roof || 0) - (D[p].roof || 0))[0]; if (n) b = S.docs.find(d => d.name === D[n].src[0]); if (!b) return false;
+  const fl = n ? [...D[n].L].sort((p, q) => p[0] - q[0]).map(([k, v]) => ({ k, v })) : b.lv.floors, sig = b.name + JSON.stringify(fl.map(f => [f.k, f.v]));
   if (S.elvLv && S.elvLv.sig === sig) return multi && !!S.plans.size;
   S.elvLv = { ...b.lv, floors: fl, name: b.name, sig }; return true;
 }
@@ -2206,7 +2211,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <h4>알아 둘 것</h4>
   <ul>
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
-    <li>입면도에 지반(GL±0=EL+○)과 지붕 레벨이 있으면 동별 높이를 함께 보여 줍니다. 설계개요 높이가 '법정·이하'면 건물 높이가 아니라 제한값으로 비교합니다. 한 평면도에 여러 동이 있고 동별 입면도가 있으면('A동 입면도'처럼 파일 이름에 동 이름) 3D와 내보내기에서 동마다 그 동의 층 레벨로 세웁니다.</li>
+    <li>입면도에 지반(GL±0=EL+○)과 지붕 레벨이 있으면 동별 높이를 함께 보여 줍니다. 설계개요 높이가 '법정·이하'면 건물 높이가 아니라 제한값으로 비교합니다. 한 평면도에 여러 동이 있고 동별 단면도나 입면도가 있으면('A동 단면도'처럼 파일 이름에 동 이름) 3D와 내보내기에서 동마다 그 동의 층 레벨로 세웁니다. 단면도를 먼저 쓰고 없는 층만 입면도로 채우며, 옥탑 높이도 단면도에서 읽습니다.</li>
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못합니다. 외부참조(XREF)는 연결한 폴더(하위 폴더 포함)에 같은 이름의 DWG가 있으면 함께 읽고, 없으면 도면 구성 항목에 이름을 알려 줍니다.</li>
