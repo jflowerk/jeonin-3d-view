@@ -805,6 +805,105 @@ export function planMesh(plan, height, slabT) {
   return { walls: Float32Array.from(walls), slabs: Float32Array.from(slabs) };
 }
 
+// ───────── 동별 층 레벨(한 평면도에 여러 동이 든 현장) ─────────
+// 도면 이름의 동 이름: 'A동 입면도' → ['A'], 'A,B동 단면도' → ['A','B']
+export function dongNames(name) {
+  const m = /((?:(?:[A-Z0-9]{1,3}|[가-힣])\s*[,·&]\s*)*(?:[A-Z0-9]{1,3}|[가-힣]))\s*동(?![가-힣])/i.exec(String(name || '').normalize('NFC').replace(/\.[^.]+$/, ''));
+  return m ? m[1].split(/[,·&]/).map(t => t.trim().toUpperCase()).filter(Boolean) : [];
+}
+// docs: [{ name, role: 'elev'|'sec', lv: elevLevels 결과 }] → { 동: { L: Map(층→EL), top: 맨 위층, roof, gl, src, fix } }
+// 지붕과 1층이 다 있는 도면을 기본으로(같으면 입면도), 빠진 아래층·중간층·지붕은 같은 동의 다른 도면에서 채움
+export function dongLevels(docs) {
+  const by = {}, out = {};
+  for (const d of docs || []) if (d.lv && d.lv.floors) for (const n of dongNames(d.name)) (by[n] ||= []).push(d);
+  for (const n of Object.keys(by).sort()) {
+    const has = (d, k) => d.lv.floors.some(f => f.k === k), sc = d => (has(d, 150) ? 4 : 0) + (has(d, 1) ? 2 : 0) + (d.role === 'elev' ? 1 : 0);
+    const ds = by[n].slice().sort((a, b) => sc(b) - sc(a) || b.lv.floors.length - a.lv.floors.length), L = new Map(ds[0].lv.floors.map(f => [f.k, f.v])), src = [ds[0].name];
+    for (const d of ds.slice(1)) { let used = false;
+      for (const f of d.lv.floors) { if (L.has(f.k)) continue; const ks = [...L.keys()], lo = Math.max(...ks.filter(k => k < f.k)), hi = Math.min(...ks.filter(k => k > f.k));
+        if (hi === Infinity && f.k !== 150) continue; if (L.has(lo) && L.get(lo) >= f.v || L.has(hi) && L.get(hi) <= f.v) continue; L.set(f.k, f.v); used = true; }
+      if (used) src.push(d.name); }
+    const ks = [...L.keys()].filter(k => k >= 1 && k < 99).sort((a, b) => a - b); if (!ks.length) continue;
+    const top = ks[ks.length - 1], roof = L.has(150) ? L.get(150) : null, r2 = v => Math.round(v * 100) / 100, nx = k => k === top ? roof : L.has(k + 1) ? L.get(k + 1) : null;
+    // 위층과 2m도 차이 나지 않는 층 레벨은 표기 오류로 보고, 그 동에서 가장 흔한 층고로 바로잡음(fix에 남겨 확인하게 함)
+    const cnt = new Map(); for (const k of ks) { const u = nx(k); if (u == null) continue; const h = r2(u - L.get(k)); if (h >= 2.4 && h <= 6) cnt.set(h, (cnt.get(h) || 0) + 1); }
+    const typ = cnt.size ? [...cnt].sort((a, b) => b[1] - a[1])[0][0] : null, fix = [];
+    for (const k of ks) { const u = nx(k); if (u == null || u - L.get(k) >= 2 || !L.has(k - 1)) continue; const p = L.get(k - 1), c = typ && u - (p + typ) >= 2 ? p + typ : (p + u) / 2;
+      if (u - p >= 4.8) { fix.push({ k, from: L.get(k), to: r2(c), up: r2(u - L.get(k)) }); L.set(k, r2(c)); } }
+    out[n] = { L, top, roof, gl: ds[0].lv.gl ?? null, src, fix };
+  }
+  return out;
+}
+const segD = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; return Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y); };
+function polyD(x, y, P) { let c = false, d = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; const q = segD(x, y, a, b); if (q < d) d = q; } return c ? 0 : d; }
+const zoneMemo = new WeakMap();
+// 바닥 다각형마다 가장 가까운 동 이름 글자의 동 → [{ n, d }] 또는 null(글자 없음)
+function dongOwn(p, slabs, plans, D) {
+  const lab = []; for (const id of p.parts || [p.id]) { const q = plans.get(id); if (!q) continue; const sx = q.shift.dx - p.shift.dx, sy = q.shift.dy - p.shift.dy;
+    for (const g of q.dongs || []) { if (!D[g.n]) continue; const at = g.at || [[(q.box.x0 + q.box.x1) / 2, (q.box.y0 + q.box.y1) / 2]]; for (const a of at) lab.push({ n: g.n, x: a[0] + sx, y: a[1] + sy }); } }
+  if (!lab.length) return null;
+  return slabs.map(P => { let b = null, bd = Infinity; for (const l of lab) { const d = polyD(l.x, l.y, P); if (d < bd) { bd = d; b = l.n; } } return { n: b, d: bd }; });
+}
+const areaOf = Ps => Math.abs(Ps.reduce((t, P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return t + a / 2; }, 0));
+const moveP = (Ps, dx, dy) => Ps.map(P => P.map(q => [q[0] + dx, q[1] + dy]));
+// 동 자리(기준): 동이 가장 여럿으로 갈라져 있는 층의 바닥. 저층부처럼 여러 동이 한 바닥으로 이어진 층은 글자 거리 대신 이 자리와 겹치는 넓이로 정함
+function dongSeat(items) {
+  let best = null; for (const { p, sl, own } of items) { if (!own) continue; const m = {}; own.forEach((o, i) => (m[o.n] ||= []).push(sl[i])); const c = Object.keys(m).length; if (!best || c > best.c || c === best.c && Object.keys(m).every(n => best.m[n]) && areaOf(Object.values(m).flat()) < best.a) best = { c, m: Object.fromEntries(Object.entries(m).map(([n, Q]) => [n, moveP(Q, p.shift.dx, p.shift.dy)])), a: areaOf(Object.values(m).flat()) }; }
+  return best && best.c > 1 ? best.m : null;
+}
+// 한 평면을 동별로 나눔: 벽·기둥은 가장 가까운 바닥을 따라감 → [{ n, inn: 함께 이어진 동, plan }]
+function dongZones(p, slabs, own0, seat) {
+  const sig = JSON.stringify([own0, slabs.map(P => [P.length, P[0]]), Object.entries(seat || {}).map(([n, Q]) => [n, Q.length, Q[0][0]])]), old = zoneMemo.get(p); if (old && old.sig === sig) return old.r;
+  let r = null;
+  if (own0) {
+    const own = slabs.map((P, i) => { const W = moveP([P], p.shift.dx, p.shift.dy), ov = Object.entries(seat || {}).map(([n, Q]) => { const a = areaOf(polyIntersect(W, Q)); return { n, a, f: a / Math.max(1, areaOf(Q)) }; }).filter(o => o.a > 1e6).sort((a, b) => b.a - a.a);
+      return ov.length ? { n: ov[0].n, inn: ov.filter(o => o.f > 0.3).map(o => o.n) } : { n: own0[i].n, inn: [] }; });
+    const ns = [...new Set(own.map(o => o.n))], bb = slabs.map(P => [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))]);
+    const near = (x, y) => { let b = 0, bd = Infinity; for (let i = 0; i < slabs.length; i++) { const o = bb[i], q = Math.hypot(Math.max(0, o[0] - x, x - o[2]), Math.max(0, o[1] - y, y - o[3])); if (q >= bd) continue; const d = polyD(x, y, slabs[i]); if (d < bd) { bd = d; b = i; } if (!d) break; } return own[b].n; };
+    const rk = q => near((q[0] + q[4]) / 2, (q[1] + q[5]) / 2), ck = c => near(c.reduce((t, q) => t + q[0], 0) / c.length, c.reduce((t, q) => t + q[1], 0) / c.length);
+    const one = ns.length === 1, wx = p.wallsX || {}, G = {}; for (const n of ns) G[n] = { w: [], c: [], xw: [], xc: [] };
+    for (const [k, a, f] of [['w', p.walls.rects, rk], ['c', p.walls.cols, ck], ['xw', wx.rects, rk], ['xc', wx.cols, ck]]) for (const q of a || []) G[one ? ns[0] : f(q)][k].push(q);
+    r = ns.map(n => { const sl = slabs.filter((_, i) => own[i].n === n), b = bb.filter((_, i) => own[i].n === n);
+      return { n, inn: [...new Set(own.filter(o => o.n === n).flatMap(o => o.inn))], plan: { ...p, id: p.id + '@' + n, src: p.id, parts: null, void: false, rooms: [], slabs: sl, walls: { rects: G[n].w, cols: G[n].c }, wallsX: { rects: G[n].xw, cols: G[n].xc },
+        box: { x0: Math.min(...b.map(q => q[0])), y0: Math.min(...b.map(q => q[1])), x1: Math.max(...b.map(q => q[2])), y1: Math.max(...b.map(q => q[3])) } } }; });
+  }
+  zoneMemo.set(p, { sig, r }); return r;
+}
+// 층 목록(fl: 한 가지 레벨로 쌓은 것)을 동별 레벨로 나눔. E: 층 목록이 따르는 기준 도면의 층→EL(1층 바닥 = 높이 0)
+// → { fl: [{ name, planId, z, h, ki: 원래 층 순서, dong }], plans, notes } 또는 null(나눌 근거 없음)
+export function splitByDong(fl, plans, slabsOf, D, E) {
+  if (Object.keys(D).length < 2 || !E.has(1)) return null;
+  const e1 = E.get(1), base = f => /^(B\d|지하)/i.test(f.name), out = [], VP = new Map(), notes = [], first = {}, seen = new Set();
+  let pk = 0; const ks = fl.map(f => { let k = floorNo(f.name); if (k == null || k >= 99) k = pk + 1; pk = k; return k; });
+  const put = (f, ki, n, plan, z, h) => { VP.set(plan.id, plan); out.push({ name: n ? `${f.name} ${n}동` : f.name, planId: plan.id, z: Math.round(z), h: Math.round(h), area: null, ki, dong: n || '', src: f.planId }); };
+  const items = fl.map(f => { const p = plans.get(f.planId), sl = slabsOf(f.planId); return { p, sl, own: base(f) || p.est ? null : dongOwn(p, sl, plans, D) }; }), seat = dongSeat(items);
+  fl.forEach((f, ki) => {
+    const { p, sl, own } = items[ki], k = ks[ki], Z = own ? dongZones(p, sl, own, seat) : null;
+    if (!Z) { put(f, ki, '', { ...p, slabs: sl }, f.z, f.h); return; }
+    const adj = E.has(k) ? f.z - (E.get(k) - e1) * 1000 : 0;   // 층 표에서 층고를 손으로 고친 만큼 모든 동에 같이 더함
+    for (const { n, plan, inn } of Z) {
+      const d = D[n], v = d.L.get(k); let z = f.z, h = f.h;
+      if (k > d.top) { if (d.roof != null) { z = (d.roof - e1 + 3.5 * (k - d.top - 1)) * 1000; h = 3500; } }
+      else if (v != null) { z = (v - e1) * 1000 + adj; const u = k === d.top ? d.roof : d.L.get(k + 1); if (u != null) h = (u - v) * 1000; }
+      else notes.push(`${n}동 ${k}층 레벨 표기 없음(기준 도면 값 사용)`);
+      const df = inn.filter(m => m !== n && v != null && D[m].L.get(k) != null && Math.abs(D[m].L.get(k) - v) > 0.3);
+      if (df.length) notes.push(`${k}층 ${[n, ...df].join('·')}동 바닥이 이어져 있어 ${n}동 레벨로 세움`);
+      if (k === 1) first[n] = { z, plan };
+      put(f, ki, n, plan, z, h); seen.add(n);
+    }
+  });
+  if (seen.size < 2) return null;
+  // 맨 위 지하층의 벽: 위에 놓인 동의 1층 바닥 높이까지만(동마다 1층 레벨이 다름). 바닥판은 하나 그대로
+  const bi = out.map(base).lastIndexOf(true);
+  if (bi >= 0) { const f = out[bi], p = VP.get(f.planId), Zs = Object.entries(first).filter(([, q]) => Math.abs(q.z - (f.z + f.h)) > 1 && q.z - f.z > 1500).map(([n, q]) => ({ n, z: q.z, S: q.plan.slabs.map(P => P.map(a => [a[0] + q.plan.shift.dx - p.shift.dx, a[1] + q.plan.shift.dy - p.shift.dy])) }));
+    if (Zs.length) { const zi = (x, y) => { for (const q of Zs) if (q.S.some(P => polyD(x, y, P) < 500)) return q.n; return ''; }, rk = q => zi((q[0] + q[4]) / 2, (q[1] + q[5]) / 2), ck = c => zi(c.reduce((t, q) => t + q[0], 0) / c.length, c.reduce((t, q) => t + q[1], 0) / c.length), wx = p.wallsX || {}, sl = p.slabs;
+      const sub = n => ({ ...p, id: p.id + '@' + (n || '-'), slabs: n ? [] : sl, walls: { rects: p.walls.rects.filter(q => rk(q) === n), cols: (p.walls.cols || []).filter(q => ck(q) === n) }, wallsX: { rects: (wx.rects || []).filter(q => rk(q) === n), cols: (wx.cols || []).filter(q => ck(q) === n) }, fac: { plan: p, slabs: sl, in: (x, y) => zi(x, y) === n } });
+      const list = [{ ...f, planId: p.id + '@-' }].concat(Zs.map(q => ({ ...f, name: `${f.name} ${q.n}동 아래`, planId: p.id + '@' + q.n, h: q.z - f.z, dong: q.n })));
+      VP.set(p.id + '@-', sub('')); for (const q of Zs) VP.set(p.id + '@' + q.n, sub(q.n));
+      list[0].tops = Zs.map(q => ({ z: q.z, S: q.S })); out.splice(bi, 1, ...list); } }
+  return { fl: out, plans: VP, notes: [...new Set(notes)], dongs: [...seen].sort() };
+}
+
 // ───────── 지붕(지상층 천장) ─────────
 // 위층이 덮지 않는 바닥 = 그 층의 지붕. 다각형 연산은 Clipper(clipper-lib 6.4.2, Boost 라이선스, lib/clipper)
 const toPaths = polys => (polys || []).filter(P => P && P.length >= 3).map(P => P.map(([x, y]) => ({ X: Math.round(x), Y: Math.round(y) })));
@@ -1429,6 +1528,10 @@ export function areaOutline(pieces, walls, cell = 100) {
 // 외피: 바닥 외곽선을 따라가며 벽(구조벽·기타 벽·판넬)이 닿는 구간은 막힌 벽, 창호 선(CW·창·문)이 있는 구간은 유리,
 // 둘 다 없으면 '재료 미확인'. 창호 근거(plan.openPts)가 없는 예전 결과는 벽이 없는 곳을 유리로 본다(이전 동작).
 export function facadeRuns(plan, slabs, cell = 200, reach = 450) {
+  // 동별로 나눈 평면 중 바닥은 하나인데 벽만 구역으로 나눈 것(맨 위 지하층): 원래 평면으로 판단하고 그 구역 구간만(3m 이하로 잘라) 돌려줌
+  if (plan.fac) { const r = facadeRuns(plan.fac.plan, plan.fac.slabs, cell, reach), cut = a => a.flatMap(q => { const L = Math.hypot(q[2] - q[0], q[3] - q[1]), n = Math.max(1, Math.ceil(L / 3000)), o = [];
+      for (let i = 0; i < n; i++) { const at = t => [q[0] + (q[2] - q[0]) * t, q[1] + (q[3] - q[1]) * t], a0 = at(i / n), b0 = at((i + 1) / n); if (plan.fac.in((a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2)) o.push([...a0, ...b0]); } return o; });
+    return { ...r, glass: cut(r.glass), blank: cut(r.blank) }; }
   const b = plan.box, pad = 3000, x0 = b.x0 - pad, y0 = b.y0 - pad;
   let X1 = b.x1 + pad, Y1 = b.y1 + pad;
   for (const s of slabs) for (const q of s) { X1 = Math.max(X1, q[0] + pad); Y1 = Math.max(Y1, q[1] + pad); }

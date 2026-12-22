@@ -123,7 +123,7 @@ self.onmessage = async ev => {
       const t0 = performance.now();
       let r = { name: m.name, role: m.role, lv: null, notes: { ext: [], win: [] } };
       try { const dx = await parse(m.buf, m.name), F = C.flattenBlock(dx, '*Model_Space', { textOnly: true });
-        r = { ...r, lv: m.role === 'elev' ? C.elevLevels(F.texts) : null, notes: C.docNotes(F.texts), nText: F.texts.length }; }
+        r = { ...r, lv: m.role === 'elev' || m.role === 'sec' ? C.elevLevels(F.texts) : null, notes: C.docNotes(F.texts), nText: F.texts.length }; }
       catch (e) { r.err = String(e && e.message || e); }
       post('doc', { ...r, ms: Math.round(performance.now() - t0) });
     } else if (m.type === 'area') {
@@ -344,7 +344,7 @@ self.onmessage = async ev => {
       { const dt = flat.texts.filter(t => String(t.t).length <= 12 && /([A-Z0-9]+|[가-힣])\s*동$/i.test(String(t.t).trim()));
         for (const p of info) { const b = p.box, lim = Math.max(15000, 0.25 * Math.max(b.x1 - b.x0, b.y1 - b.y0)), out = [];
           for (const t of dt) { const d = Math.hypot(Math.max(0, b.x0 - t.x, t.x - b.x1), Math.max(0, b.y0 - t.y, t.y - b.y1)); if (d > lim) continue;
-            const n = String(t.t).trim().match(/([A-Z0-9]+|[가-힣])\s*동$/i)[1].toUpperCase(), o = out.find(q => q.n === n); if (o) o.d = Math.min(o.d, d); else out.push({ n, d: Math.round(d) }); }
+            const n = String(t.t).trim().match(/([A-Z0-9]+|[가-힣])\s*동$/i)[1].toUpperCase(), o = out.find(q => q.n === n), at = [Math.round(t.x), Math.round(t.y)]; if (o) { o.d = Math.min(o.d, d); o.at.push(at); } else out.push({ n, d: Math.round(d), at: [at] }); }
           p.dongs = out.sort((a, c) => a.d - c.d); }
         // 동 이름이 없는 조각(옥탑 장 등): 다른 장에서 장 테두리 기준 같은 자리에 있는 조각의 동을 따름(작은 쪽의 60% 이상 겹치는 것 중 IoU가 가장 큰 것)
         const rel = p => ({ x0: p.box.x0 - p.frame.x0, y0: p.box.y0 - p.frame.y0, x1: p.box.x1 - p.frame.x0, y1: p.box.y1 - p.frame.y0 });

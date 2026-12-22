@@ -320,7 +320,7 @@ function openFile(f, role) {
   if (!f) return;
   if (role === 'plan' && S.reading) resetWorker();
   f.arrayBuffer().then(buf => {
-    if (role === 'plan') { S.planFileObj = f; S.titleRows0 = null; S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
+    if (role === 'plan') { S.planFileObj = f; S.titleRows0 = null; S.byTitle = false; S.split = null; S.roofNote = ''; S.roofHint = null; S.context = null; progStart({ plan: 1, walls: 1, level: S.setLevel, area: S.setArea || !!S.areaFile }); progSet('plan', 'run', `${(f.size / 1e6).toFixed(1)}MB`); setSample(false); S.rows = []; S.area = null; showArea(); if (!S.areaFile) $('fAreaTxt').textContent = '+ 면적표 (선택)'; if (!S.multi) S.name = f.name.replace(/\.(dwg|dxf)$/i, ''); $('fPlanTxt').textContent = '평면도: ' + f.name; $('drop').classList.add('small'); $('drop').title = `${(f.size / 1e6).toFixed(1)}MB · 눌러서 바꾸기`; }
     else { $('fLevelTxt').textContent = '단면도: ' + f.name; progSet('level', 'run'); }
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
@@ -988,14 +988,24 @@ function roofsOfB(B, bfl) {
   const o = originB(B), P = f => { const p = B.plans.get(f.planId), dx = p.shift.dx - o[0], dy = p.shift.dy - o[1]; return slabsOfB(B, f.planId, f.area).map(Q => Q.map(q => [q[0] + dx, q[1] + dy])); };
   const out = [];
   bfl.forEach((f, i) => {
-    const nx = bfl[i + 1];
+    // 동별로 나눈 보기: 같은 층이 여러 줄이라 위층은 '다음 층 줄 모두'
+    const ups = f.ki != null ? bfl.filter(q => q.ki === f.ki + 1) : null, nx = ups ? ups[0] : bfl[i + 1];
     // 지하층도 위 지하층이 덮지 않는 곳(B2가 B1보다 넓은 부분 등)은 판으로 덮음. 맨 위 지하층은 [지하 천장]이 맡음
     if (isBase(f) && !(nx && isBase(nx))) return;
-    const above = nx && Math.abs(nx.z - (f.z + f.h)) < 1 ? P(nx) : [];
+    if (ups && !B.plans.get(f.planId).slabs.length) return;
+    const above = ups ? ups.flatMap(P) : nx && Math.abs(nx.z - (f.z + f.h)) < 1 ? P(nx) : [];
     let parts = []; try { parts = C.roofParts(P(f), above); } catch (e) { parts = []; }
     if (parts.length) out.push({ i, f, parts });
   });
   return out;
+}
+// 동별 층 레벨로 나눈 보기(한 평면도에 여러 동이 들어 있고 동별 입면도·단면도 레벨이 있을 때). 3D·지붕·내보내기만 씀. 층 표·체크리스트 계산은 그대로
+function splitView(fl) {
+  if (S.multi || S.area || !S.byTitle && !S.titleRows0 || !S.dongLv || !S.elvLv) return null;
+  let r = null; try { r = C.splitByDong(fl, S.plans, id => slabsOfB(S, id, null), S.dongLv, new Map(S.elvLv.floors.map(f => [f.k, f.v]))); } catch (e) { console.error(e); }
+  if (!r) return null;
+  const ref = S.plans.get(S.ref); if (ref && !r.plans.has(S.ref)) r.plans.set(S.ref, ref);
+  return { ...r, B: { plans: r.plans, ref: S.ref, rows: [], split: true } };
 }
 function originB(B) { const p = B.plans.get(B.ref) || [...B.plans.values()][0]; return [p.box.x0 + p.shift.dx, p.box.y0 + p.shift.dy]; }
 function origin() { return originB(S); }
@@ -1018,6 +1028,7 @@ function baseSlab(B, planId, area, outline) {
 // AI 검토에서 사람이 [반영]한 바닥 보정(S.aiFix: 동|평면|면적표 구획 → 더할/뺄 다각형). 같은 평면도 파일이면 브라우저 저장본에서 되살림
 function aiFixNow() { const sig = typeof aiSig === 'function' ? aiSig() : ''; if (sig && sig !== S.aiFixSig) { S.aiFixSig = sig; let d = null; try { d = JSON.parse(localStorage.getItem('jeonin.aiRev.' + sig) || 'null'); } catch (e) { } S.aiFix = (d && d.fix) || {}; } return S.aiFix || {}; }
 function slabsOfB(B, planId, area) {
+  if (B.split) return B.plans.get(planId).slabs;
   const sl = slabsOfBase(B, planId, area), F = aiFixNow(); if (!Object.keys(F).length) return sl;
   const fx = F[`${S.multi && S.bldgs.length > 1 ? (B === S ? S.bldgs[S.bi].name : B.name) : ''}|${planId}|${area == null ? '' : area}`]; if (!fx || !fx.length) return sl;
   let r = sl; for (const f of fx) r = f.mode === 'add' ? C.polyUnion(r, f.polys) : C.polyDiff(r, f.polys);
@@ -1106,10 +1117,12 @@ function updateScene(fit) {
   const bset = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => i) : [-1];
   const curGrp = new THREE.Group(); root.add(curGrp);
   for (const bi of bset) {
-    const B = bi < 0 || bi === S.bi ? S : S.bldgs[bi]; if (!B.plans || !B.plans.size) continue;
+    const B0 = bi < 0 || bi === S.bi ? S : S.bldgs[bi]; if (!B0.plans || !B0.plans.size) continue;
+    const sv = bi < 0 ? S.split = splitView(fl) : null, B = sv ? sv.B : B0;
     const tgt = bi < 0 ? curGrp : new THREE.Group(); if (bi >= 0) { placeGroup(tgt, B, bi); if (bi === S.bi) curGrp.add(tgt); else root.add(tgt); }
-    const bfl = B === S ? fl : floorsB(B);
-  bfl.forEach((f, i) => {
+    const bfl = sv ? sv.fl : B === S ? fl : floorsB(B);
+  bfl.forEach((f, i0) => {
+    const i = f.ki ?? i0;
     const g = geoFor(f.planId, f.h, slabT, f.area, B, String(bi), isBase(f));
     const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
     if (B.plans.get(f.planId).est) {
@@ -1122,12 +1135,13 @@ function updateScene(fit) {
     }
     if (showW) { grp.add(new THREE.Mesh(g.w, matW)); grp.add(new THREE.LineSegments(g.we, matWE)); grp.add(new THREE.Mesh(g.w, capW)); }
     if (showW && g.bl && g.bl.attributes.position.count) grp.add(new THREE.Mesh(g.bl, matW));
-    if (showGl && g.glassN && f.z / 1000 >= glZ(fl) - 0.01) { const gm = new THREE.Mesh(g.gl, matGl); gm.renderOrder = 1; grp.add(gm, new THREE.LineSegments(g.ml, matGlE)); }
+    if (showGl && g.glassN && (sv ? !isBase(f) : f.z / 1000 >= glZ(fl) - 0.01)) { const gm = new THREE.Mesh(g.gl, matGl); gm.renderOrder = 1; grp.add(gm, new THREE.LineSegments(g.ml, matGlE)); }
     if (showS) { grp.add(new THREE.Mesh(g.s, matS)); grp.add(new THREE.LineSegments(g.e, matE)); grp.add(new THREE.Mesh(g.s, capS)); }
     tris += (g.w.attributes.position.count + g.s.attributes.position.count) / 3;
     tgt.add(grp);
   });
-    if (showS && showR) for (const { i, f, parts } of roofsOfB(B, bfl)) {
+    if (showS && showR) for (const { i: i0, f, parts } of roofsOfB(B, bfl)) {
+      const i = f.ki ?? i0;
       const arr = C.prismMesh(parts, f.h - slabT, f.h), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(arr, v => v / 1000), 3)); g.computeVertexNormals();
       const eg = new THREE.EdgesGeometry(g, 30); roofGeo.push(g, eg);
       const grp = new THREE.Group(); grp.position.z = f.z / 1000 + (explode ? i * 4 : 0);
@@ -1141,11 +1155,17 @@ function updateScene(fit) {
   const gl = glZ(fl), bases = fl.map((f, i) => [f, i]).filter(([f]) => f.z / 1000 < gl - 0.01);
   if (showC && bases.length && !(S.multi && S.bldgs.length > 1)) {
     const [bf, bi] = bases[bases.length - 1], p = S.plans.get(bf.planId), o = origin(), t = slabT / 1000;
-    const shapes = slabsOfB(S, bf.planId, bf.area).map(sl => new THREE.Shape(sl.map(q => new THREE.Vector2((q[0] + p.shift.dx - o[0]) / 1000, (q[1] + p.shift.dy - o[1]) / 1000))));
-    const g = new THREE.ExtrudeGeometry(shapes, { depth: t, bevelEnabled: false });
-    const m = new THREE.Group(); m.position.z = (bf.z + bf.h) / 1000 - t + (explode ? bi * 4 + 2 : 0);
-    m.add(new THREE.Mesh(g, matC), new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), matWE), new THREE.Mesh(g, capC));
-    root.add(m);
+    // 동별로 1층 바닥 레벨이 다르면 그 동 아래 천장은 그 높이로
+    const all = slabsOfB(S, bf.planId, bf.area), tb = S.split && S.split.fl.find(f => f.tops), tops = tb ? tb.tops : [];
+    const lids = [{ z: bf.z + bf.h, P: tops.length ? C.roofParts(all, tops.flatMap(q => q.S)) : all }].concat(tops.map(q => ({ z: q.z, P: C.polyIntersect(all, q.S) })));
+    for (const { z, P } of lids) {
+      if (!P.length) continue;
+      const shapes = P.map(sl => new THREE.Shape(sl.map(q => new THREE.Vector2((q[0] + p.shift.dx - o[0]) / 1000, (q[1] + p.shift.dy - o[1]) / 1000))));
+      const g = new THREE.ExtrudeGeometry(shapes, { depth: t, bevelEnabled: false });
+      const m = new THREE.Group(); m.position.z = z / 1000 - t + (explode ? bi * 4 + 2 : 0);
+      m.add(new THREE.Mesh(g, matC), new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), matWE), new THREE.Mesh(g, capC));
+      root.add(m);
+    }
   }
   // 단면 기능용 전체 범위(자르기 전, 지반 제외)
   SEC.bb = new THREE.Box3().setFromObject(root);
@@ -1279,13 +1299,13 @@ let dl = null;
 const getDl = async () => { if (dl) return dl; try { const cl = window.claude || (window.parent !== window && window.parent.claude); if (cl && cl.use) dl = await cl.use('downloads'); } catch (e) { dl = null; } return dl; };
 getDl();
 function makeFiles() {
-  const fl = floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
-  const roofs = roofsOfB(S, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(S.plans.get(r.f.planId) || {}).est }));
-  const rb = C.buildRuby(fl, S.plans, slabT, o, title, roofs);
-  const dae = C.buildDae(fl, S.plans, slabT, o, title, roofs);
+  const sv = splitView(floors()), SB = sv ? sv.B : S, fl = sv ? sv.fl : floors(), slabT = +$('slabT').value || 200, o = origin(), title = S.name || '도면';
+  const roofs = roofsOfB(SB, fl).map(r => ({ name: r.f.name, kind: isBase(r.f) ? '슬래브' : '지붕', z: r.f.z + r.f.h - slabT, t: slabT, parts: r.parts, est: !!(SB.plans.get(r.f.planId) || {}).est }));
+  const rb = C.buildRuby(fl, SB.plans, slabT, o, title, roofs);
+  const dae = C.buildDae(fl, SB.plans, slabT, o, title, roofs);
   // IFC: 여러 동이면 모든 동을 배치도 위치대로 한 파일에, 외피(유리·근거 없어 벽으로 추정한 구간)까지
   const ifcB = (B, bi) => {
-    const bfl = B === S ? fl : floorsB(B), bo = originB(B);
+    const bfl = B === SB ? fl : floorsB(B), bo = originB(B);
     const fd = bfl.map(f => { const p = B.plans.get(f.planId), sl = slabsOfB(B, f.planId, f.area); let glass = [], wall = [], estGlass = false;
       try { const fr = C.facadeRuns(p, sl), g = fr.infer === 'glass' && !isBase(f); glass = g ? fr.glass.concat(fr.blank) : fr.glass; wall = g ? [] : fr.blank; estGlass = g && fr.blank.length > 0; } catch (e) { }
       return { slabs: sl, glass, wall, estGlass }; });
@@ -1294,9 +1314,13 @@ function makeFiles() {
     if (pl && S.SO) { const c = Math.cos(pl.rot), sn = Math.sin(pl.rot); pos = { x: c * bo[0] - sn * bo[1] + pl.tx - S.SO[0], y: sn * bo[0] + c * bo[1] + pl.ty - S.SO[1], rot: pl.rot }; }
     return { name: bi >= 0 ? S.bldgs[bi].name : title, floors: bfl, plans: B.plans, origin: bo, roofs: rfs, fd, pos };
   };
-  const ifcList = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => [i === S.bi ? S : b, i]).filter(([B]) => B.plans && B.plans.size).map(([B, i]) => ifcB(B, i)) : [ifcB(S, -1)];
+  const ifcList = S.multi && S.bldgs.length > 1 ? S.bldgs.map((b, i) => [i === S.bi ? S : b, i]).filter(([B]) => B.plans && B.plans.size).map(([B, i]) => ifcB(B, i)) : [ifcB(SB, -1)];
+  // 동별로 나눈 보기: IFC는 동마다 건물 하나(층 이름은 원래대로), 여러 동이 함께 쓰는 지하층은 따로
+  if (sv) { const a = ifcList.pop(); for (const n of ['', ...sv.dongs]) { const ix = a.floors.map((f, i) => i).filter(i => (/^(B\d|지하)/i.test(a.floors[i].name) ? '' : a.floors[i].dong) === n); if (!ix.length) continue;
+    const nm = s => n ? s.replace(` ${n}동`, '') : s, names = new Set(ix.map(i => a.floors[i].name));
+    ifcList.push({ ...a, name: n ? `${title} ${n}동` : `${title} 지하·공용`, floors: ix.map(i => ({ ...a.floors[i], name: nm(a.floors[i].name) })), fd: ix.map(i => a.fd[i]), roofs: a.roofs.filter(r => names.has(r.name)).map(r => ({ ...r, name: nm(r.name) })) }); } }
   const ifc = C.buildIfc(ifcList, slabT, title);
-  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n[IFC] Pascal·레빗·아키캐드 등 BIM 프로그램에서 열기(IFC4, 층·벽·기둥·바닥·지붕·외피, 단위 mm${ifcList.length > 1 ? `, ${ifcList.length}개 동 모두 배치도 위치대로` : ''}). 외피: 창호 근거 유리=커튼월(반투명), 근거 없어 추정한 외벽·유리는 속성 'JEONIN_근거'에 '외피 추정'\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
+  const readme = `${title} 3D 매스\r\n\r\n층 ${fl.length}개, 슬래브 ${slabT}mm\r\n${fl.map(f => `${f.name}${(S.plans.get(f.planId) || {}).est ? '(추정)' : ''}\t평면 ${f.src || f.planId}\t바닥 ${(f.z / 1000).toFixed(2)}m\t층고 ${(f.h / 1000).toFixed(2)}m`).join('\r\n')}\r\n\r\n[Ruby] 스케치업 창 > Ruby 콘솔에서  load 'C:/경로/${title}_3D매스.rb'\r\n[DAE] 파일 > 가져오기 에서 .dae 선택(단위 mm)\r\n[IFC] Pascal·레빗·아키캐드 등 BIM 프로그램에서 열기(IFC4, 층·벽·기둥·바닥·지붕·외피, 단위 mm${ifcList.length > 1 ? `, ${ifcList.length}개 동 모두 배치도 위치대로` : ''}). 외피: 창호 근거 유리=커튼월(반투명), 근거 없어 추정한 외벽·유리는 속성 'JEONIN_근거'에 '외피 추정'\r\n${fl.some(f => (S.plans.get(f.planId) || {}).est) ? '\r\n(추정) 층은 도면에 평면이 없어 설계개요 면적 등으로 추정한 매스입니다. 스케치업에서는 [추정 매스] 태그·주황 재질, 따로 묶은 그룹(노드)으로 들어갑니다.\r\n' : ''}`;
   return { rb, dae, ifc, readme, title };
 }
 $('dlZip').onclick = async () => {
@@ -1361,7 +1385,7 @@ window.__exportState = (full) => {
     plans: slimPlans(S.plans), levels: S.levels, rows: S.rows, area: slimArea(S.area), baseEL: +$('baseEL').value, slabT: +$('slabT').value, ...(S.aiFix && Object.keys(S.aiFix).length ? { aiFix: S.aiFix } : {}) };
   if (S.multi && S.bldgs.length > 1) { saveCur(); Object.assign(st, { bi: S.bi, SO: S.SO, bldgs: S.bldgs.map(b => ({ name: b.name, place: b.place, ref: b.ref, rows: b.rows, plans: b.plans ? slimPlans(b.plans) : [], area: slimArea(b.area),
     ...(full ? { placeHow: b.placeHow, fpLocal: b.fpLocal, fpHow: b.fpHow, baseEL: b.baseEL, baseHow: b.baseHow, zOff: b.zOff, hNote: b.hNote, hSet: b.hSet, hidden: b.hidden, file: b.file ? b.file.name : undefined } : {}) })) }); }
-  if (full) Object.assign(st, { full: true, ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, comUser: S.comUser ?? null, context: S.context || null,
+  if (full) Object.assign(st, { full: true, byTitle: !!(S.titleRows0 || S.byTitle), lvSrc: S.lvSrc || '', elvLv: S.elvLv || null, docsLv: (S.docs || []).filter(d => d.lv).map(d => ({ name: d.name, role: d.role, lv: d.lv })), ov: S.ov, sa: S.sa, north: S.north, siteLv: S.siteLv || null, siteBd: S.siteBd, comH: $('comH').value, comUser: S.comUser ?? null, context: S.context || null,
     ctx: S.ctx || null, locAddr: S.locAddr || '', roofNote: S.roofNote || '', setRoles: S.setRoles || null, siteFileName: S.siteFile ? S.siteFile.name : (S.siteFileName || '') });
   return st;
 };
@@ -1369,6 +1393,8 @@ window.__exportState = (full) => {
 window.__loadState = async (st, label) => {
   S.planFileObj = null; // 작업 파일에는 원본 도면이 없음(앞서 연 도면을 AI 검토가 잘못 읽지 않게)
   S.aiFix = st.aiFix || {}; S.aiFixSig = ''; aiCards = []; $('aiPanel').hidden = true;
+  S.titleRows0 = null; S.byTitle = !!st.byTitle; S.docs = st.docsLv || []; S.elvLv = st.elvLv || null; S.lvSrc = st.lvSrc || '';
+  { const D = C.dongLevels(S.docs); S.dongLv = Object.keys(D).length > 1 ? D : null; }
   await loadSample(st);
   if (st.full) {
     Object.assign(S, { ctx: st.ctx || null, locAddr: st.locAddr || '', ov: st.ov || null, sa: st.sa || null, north: st.north || null, siteLv: st.siteLv || null, siteBd: st.siteBd || null, context: st.context || null,
@@ -1640,18 +1666,22 @@ function singleChk() {
     const useE = S.lvSrc === 'elev', eOk = ed && ed.d < 0.15;
     // 입면도마다 지붕 − 지반(GL±0=EL+x, 없으면 1층 바닥). 지반과 지붕은 같은 도면에 적힌 것끼리만 짝지음(동마다 레벨이 다름)
     const lim = o && o.heightLimit, dn = n => { const m = /([A-Z0-9]+|[가-힣]+)\s*동(?![가-힣])/i.exec(n); return m ? m[1] + '동' : n.replace(/\.[^.]+$/, ''); };
-    const eds = (S.docs || []).filter(d => d.lv && d.lv.floors), hs = eds.map(d => { const F = d.lv.floors, r = F.find(x => x.k === 150), f1 = F.find(x => x.k === 1), b = d.lv.gl ?? (f1 ? f1.v : null); return r && b != null ? { n: dn(d.name), b, r: r.v, h: Math.round((r.v - b) * 100) / 100 } : null; }).filter(Boolean).sort((p, q) => q.h - p.h);
+    const DL = S.dongLv, sp = S.split, eds = (S.docs || []).filter(d => d.role === 'elev' && d.lv && d.lv.floors);
+    const hs = (DL ? Object.entries(DL).map(([n, d]) => ({ n: n + '동', b: d.gl ?? d.L.get(1), r: d.roof })) : eds.map(d => { const F = d.lv.floors, r = F.find(x => x.k === 150), f1 = F.find(x => x.k === 1); return { n: dn(d.name), b: d.lv.gl ?? (f1 ? f1.v : null), r: r ? r.v : null }; }))
+      .filter(x => x.b != null && x.r != null).map(x => ({ ...x, h: Math.round((x.r - x.b) * 100) / 100 })).sort((p, q) => q.h - p.h);
+    const fix = sp ? sp.dongs.flatMap(n => DL[n].fix.map(x => `${n}동 ${x.k}층 EL+${x.from.toFixed(2)}은 위층과 ${x.up.toFixed(2)}m 차라 표기 오류로 보고 +${x.to.toFixed(2)}로 계산`)) : [];
     const hx = hs.length ? hs[0] : null, mh = hx ? hx.h : h;
     // 입면도끼리 같은 층 레벨이 0.3m 넘게 다르면, 3D는 한 도면의 레벨을 모든 동에 쓰므로 확인 필요
-    let dv = null; if (useE || S.lvSrc === 'both') for (const d of eds) for (const x of d.lv.floors) { const u = E && x.k < 99 && E.find(q => q.k === x.k), g2 = u ? Math.abs(u.v - x.v) : 0; if (g2 > 0.3 && (!dv || g2 > dv.d)) dv = { d: g2, k: x.k, n: dn(d.name) }; }
-    const glN = (hx ? ` · 지반~지붕(입면도): ${hs.map(x => `${x.n} ${x.h.toFixed(1)}m(EL+${x.b.toFixed(2)}→+${x.r.toFixed(2)})`).join(', ')}` : '')
+    let dv = null; if (!sp && (useE || S.lvSrc === 'both')) for (const d of eds) for (const x of d.lv.floors) { const u = E && x.k < 99 && E.find(q => q.k === x.k), g2 = u ? Math.abs(u.v - x.v) : 0; if (g2 > 0.3 && (!dv || g2 > dv.d)) dv = { d: g2, k: x.k, n: dn(d.name) }; }
+    const glN = (hx ? ` · 지반~지붕(${DL ? '입면도·단면도' : '입면도'}): ${hs.map(x => `${x.n} ${x.h.toFixed(1)}m(EL+${x.b.toFixed(2)}→+${x.r.toFixed(2)})`).join(', ')}` : '')
       + (lim ? ` · 개요 ${lim}m는 법정 제한값: ${mh <= lim + 0.05 ? `가장 높은 곳 ${mh.toFixed(1)}m로 제한 안` : `가장 높은 곳 ${mh.toFixed(1)}m로 제한을 넘음 → 확인`}(옥탑 제외)` : '')
-      + (dv ? ` · 3D는 ${dn(S.elvLv.name)} 입면도 레벨을 모든 동에 적용(동마다 다름: ${dv.n} ${dv.k}층 ${dv.d.toFixed(2)}m 차)` : '');
+      + (dv ? ` · 3D는 ${dn(S.elvLv.name)} 입면도 레벨을 모든 동에 적용(동마다 다름: ${dv.n} ${dv.k}층 ${dv.d.toFixed(2)}m 차)` : '')
+      + (sp ? ` · 3D는 동마다 그 동 레벨로 세움(${sp.dongs.join('·')}동, 1층 바닥 높이 차 포함, 옥탑 층고 3.5m 가정)` : '') + (fix.length ? ` · 도면 확인: ${fix.join(', ')}` : '') + (sp && sp.notes.length ? ` · ${sp.notes.join(', ')}` : '');
     const hit = oh ? Math.abs(all - oh) < 1.5 || Math.abs(h - oh) < 1.5 || hx && Math.abs(hx.h - oh) < 1.5 : lim ? mh <= lim + 0.05 : false;
-    const st = (hasLv || useE) && hit && (!ed || eOk) && !dv ? 'ok' : 'warn';
+    const st = (hasLv || useE) && hit && (!ed || eOk) && !dv && !fix.length ? 'ok' : 'warn';
     out.push([st, '높이', `지상 ${h.toFixed(1)}m` + (all > h + 0.05 ? ` · 옥탑 포함 ${all.toFixed(1)}m` : '') + (oh ? ` / 개요 최고높이 ${oh}m` : lim ? ` / 개요 법정 높이 제한 ${lim}m` : ' / 설계개요 높이 없음') + (hasLv && !useE ? (S.lvSrc === 'both' && S.lvAgree ? ` · 층고는 단면도 레벨(입면도 층별 레벨과 ${S.lvAgree.hit}/${S.lvAgree.n}개 일치해 층마다 맞춤)` : ' · 층고는 단면도 레벨') : useE && hasLv ? ' · 층고는 입면도 층별 레벨(단면도 레벨로는 기준층 간격을 찾지 못함)' + (S.elvGap && S.elvGap.length ? ` · 입면도에 없는 ${S.elvGap.map(k => k + '층').join('·')}은 위아래 레벨 차를 나눠 추정` : '') : useE ? ' · 단면도 없음 · 층고는 입면도 레벨' : lv ? ' · 단면도 없음 · 층고는 평면도 레벨 표기와 가정값' : ' · 단면도가 없어 층고는 가정값')
       + glN + (ed ? (useE ? '' : eOk ? ` · 입면도 레벨과 일치(${E.length}개 층, 최대 차 ${ed.d.toFixed(2)}m)` : ` · 입면도 레벨과 ${ed.n}에서 ${ed.d.toFixed(2)}m 차 → 층고 확인`) : E ? ' · 입면도 레벨은 1층 바닥 표기가 없어 대조 못 함' : ''), null,
-      `지상 ${h.toFixed(1)}m` + (hs.length > 1 ? ` · 최고 ${hx.n} ${hx.h.toFixed(1)}m` : '') + (oh ? ` (개요 ${oh}m)` : lim ? ` (제한 ${lim}m ${mh <= lim + 0.05 ? '안' : '초과'})` : '') + (dv ? ' · 동별 레벨 다름' : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
+      `지상 ${h.toFixed(1)}m` + (hs.length > 1 ? ` · 최고 ${hx.n} ${hx.h.toFixed(1)}m` : '') + (oh ? ` (개요 ${oh}m)` : lim ? ` (제한 ${lim}m ${mh <= lim + 0.05 ? '안' : '초과'})` : '') + (dv ? ' · 동별 레벨 다름' : sp ? ' · 동별 층고 적용' : '') + (fix.length ? ` · 레벨 표기 확인 ${fix.length}곳` : '') + (useE ? ' · 입면도 레벨' : hasLv ? ' · 단면도 레벨' : ' · 가정 층고 포함') + (ed && !useE && !eOk ? ' · 입면도와 차이' : '')]); }
   return out;
 }
 // ── 배치도에서 보기(2D 근거): 워커가 추린 배치도 선(S.siteBg) 위에 대지 경계·건물 위치·시설·레벨을 겹쳐 그림 ──
@@ -2082,6 +2112,12 @@ function renderSet() {
   $('setTbl').innerHTML = tb(used) + (skip.length ? `<details style="margin-top:4px"${wasOpen ? ' open' : ''}><summary class="hint" style="cursor:pointer">사용 안 함 ${skip.length}개</summary>${tb(skip)}</details>` : '') + (S.setNote ? `<p class="hint" style="margin-top:4px">${esc(S.setNote)}</p>` : '');
   $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'planx' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
 }
+// 단면도가 동별로 여러 장이고 입면도도 동별이면 단면도도 모두 글자만 읽음(동별 지하층·지붕 레벨). 단면도가 한 장이면 지금처럼 그 한 장만
+function dongSecs() {
+  if (S.set.filter(x => x.role === 'plan').length > 1) return [];
+  const dn = x => C.dongNames(x.f.name), el = new Set(S.set.filter(x => x.role === 'elev').flatMap(dn)), c = S.set.filter(x => !x.dup && (x.role === 'level' || x.role === 'skip' && x.sc && x.sc.level >= 5) && dn(x).some(n => el.has(n)));
+  return el.size > 1 && c.length > 1 ? c.map(x => ({ f: x.f, role: 'sec' })) : [];
+}
 function runSet() {
   const get = r => (S.set.find(x => x.role === r) || {}).f;
   const plan = get('plan'), level = get('level'), area = get('area');
@@ -2091,7 +2127,7 @@ function runSet() {
   S.planExtra = plans.length > 1 ? [] : S.set.filter(x => x.role === 'planx').map(x => x.f);
   // 1단계: 설계개요(규모 기준값)를 먼저 읽어 둠 — 이후 단계는 이 숫자와 대조
   S.ctx = null; S.locAddr = ''; $('locAddr').value = ''; S.ov = null; S.sa = null; S.north = null; S.ovFile = get('ov') || null; S.setRoles = S.set.map(x => ({ n: x.f.name, r: x.role }));
-  S.lvSrc = ''; S.comUser = null; readDocs(S.set.filter(x => x.role === 'elev' || x.role === 'fin'));
+  S.lvSrc = ''; S.comUser = null; readDocs(S.set.filter(x => x.role === 'elev' || x.role === 'fin').concat(dongSecs()));
   if (plans.length > 1) { S.place1 = null; S.siteBusy = false; S.ovBusy = !!S.ovFile; resetWorker(); if (S.ovFile) S.ovFile.arrayBuffer().then(buf => worker.postMessage({ type: 'overview', buf, name: S.ovFile.name }, [buf])); renderChk(); startMulti(plans, get('site'), true); return; }
   S.multi = false; S.bldgs = []; S.bi = -1; renderBld();
   resetWorker();
@@ -2107,13 +2143,23 @@ function runSet() {
 $('setRun').onclick = runSet;
 // 입면도·마감도면: 본 작업 워커와 따로 읽음(평면 읽기를 기다리지 않고, 동별로 워커를 다시 만들어도 끊기지 않게)
 let docW = null;
+// 층 줄의 기준이 될 입면도 레벨 고르기: 층이 가장 많은 입면도. 동별 도면이 둘 이상이면 그 동의 단면도로 지하층 등을 채운 것
+function pickLv(m) {
+  const D = C.dongLevels(S.docs), multi = Object.keys(D).length > 1, elv = S.docs.filter(d => d.role === 'elev' && d.lv); let b = null; for (const d of elv) if (!b || d.lv.floors.length > b.lv.floors.length) b = d;
+  S.dongLv = multi ? D : null; if (!b) return false;
+  const n = multi && C.dongNames(b.name).find(q => D[q]), fl = n ? [...D[n].L].sort((p, q) => p[0] - q[0]).map(([k, v]) => ({ k, v })) : b.lv.floors, sig = b.name + JSON.stringify(fl.map(f => [f.k, f.v]));
+  if (S.elvLv && S.elvLv.sig === sig) return multi && !!S.plans.size;
+  S.elvLv = { ...b.lv, floors: fl, name: b.name, sig }; return true;
+}
 function readDocs(list) {
   try { if (docW) docW.terminate(); } catch (e) {}
-  docW = null; S.docs = []; S.elvLv = null; S.docBusy = list.length;
+  docW = null; S.docs = []; S.elvLv = null; S.dongLv = null; S.lvDirty = false; S.docBusy = list.length;
   if (!list.length) return;
   docW = xSend(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
   docW.onmessage = ev => { const m = ev.data; if (m.type !== 'doc') return; S.docs.push(m); S.docBusy = Math.max(0, S.docBusy - 1);
-    if (m.lv && (!S.elvLv || m.lv.floors.length > S.elvLv.floors.length)) { S.elvLv = { ...m.lv, name: m.name };
+    // 동별 도면이 여러 장이면 다 읽은 뒤 한 번만 다시 세움
+    if (m.lv && pickLv(m)) S.lvDirty = true;
+    if (S.lvDirty && (!S.docBusy || !S.dongLv)) { S.lvDirty = false;
       if (!S.multi && S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); }
       else if (S.plans.size && titleRowsLevels()) { renderRows(); updateScene(); showTotal(); } }
     if (!S.docBusy) { try { docW.terminate(); } catch (e) {} docW = null; }
@@ -2125,7 +2171,7 @@ function readDocs(list) {
 window.__summary = () => {
   const r2 = v => Math.round(v * 100) / 100, a2 = P => r2(P.reduce((t, q) => t + Math.abs(polyArea(q)), 0) / 1e6);
   const one = (B, name) => { if (!B.plans || !B.plans.size) return { name, floors: [], top: 0, roofs: [] }; const fl = B === S ? floors() : floorsB(B); const rf = roofsOfB(B, fl);
-    return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000), slab: a2(slabsOfB(B, f.planId, f.area)) })), notes: Object.entries(B.baseSlab || {}).filter(([, v]) => v.note).map(([k, v]) => `지하 바닥 ${k.split('|')[0]}: ${v.note}`), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
+    return { name, floors: fl.map(f => ({ name: f.name, plan: f.planId, z: r2(f.z / 1000), h: r2(f.h / 1000), slab: a2(slabsOfB(B, f.planId, f.area)) })), notes: Object.entries(B.baseSlab || {}).filter(([, v]) => v.note).map(([k, v]) => `지하 바닥 ${k.split('|')[0]}: ${v.note}`), ...(B === S && S.split ? { split: S.split.fl.filter(f => f.dong).map(f => `${f.name} ${r2(f.z / 1000)}~${r2((f.z + f.h) / 1000)}`) } : {}), top: fl.length ? r2((fl[fl.length - 1].z + fl[fl.length - 1].h) / 1000) : 0, roofs: rf.map(x => ({ floor: x.f.name, m2: a2(x.parts) })) }; };
   const bl = S.multi && S.bldgs.length ? S.bldgs.map((b, i) => ({ ...one(i === S.bi ? S : b, b.name), place: b.place ? { ok: !!b.place.ok, how: b.place.how || '', score: b.place.score != null ? r2(b.place.score) : null } : null })) : S.plans.size ? [{ ...one(S, S.name || '평면'), place: S.place1 ? { ok: S.place1.ok, how: S.place1.how, score: Math.round(S.place1.score * 100) / 100 } : null }] : [];
   return { status: $('status').textContent, multi: !!S.multi, roles: (S.setRoles || []).map(x => ({ file: x.n, role: x.r })), plans: S.plans.size, buildings: bl, checklist: (S.chk || []).map(x => ({ st: x.st, title: x.t, detail: x.d, result: x.s || '' })) };
 };
@@ -2160,7 +2206,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <h4>알아 둘 것</h4>
   <ul>
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
-    <li>입면도에 지반(GL±0=EL+○)과 지붕 레벨이 있으면 동별 높이를 함께 보여 줍니다. 설계개요 높이가 '법정·이하'면 건물 높이가 아니라 제한값으로 비교합니다.</li>
+    <li>입면도에 지반(GL±0=EL+○)과 지붕 레벨이 있으면 동별 높이를 함께 보여 줍니다. 설계개요 높이가 '법정·이하'면 건물 높이가 아니라 제한값으로 비교합니다. 한 평면도에 여러 동이 있고 동별 입면도가 있으면('A동 입면도'처럼 파일 이름에 동 이름) 3D와 내보내기에서 동마다 그 동의 층 레벨로 세웁니다.</li>
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
     <li>PDF는 읽지 못합니다. 외부참조(XREF)는 연결한 폴더(하위 폴더 포함)에 같은 이름의 DWG가 있으면 함께 읽고, 없으면 도면 구성 항목에 이름을 알려 줍니다.</li>
