@@ -46,10 +46,13 @@ await page.waitForFunction(() => typeof window.__summary === 'function');
 console.log(`도면 ${files.length}개 읽는 중…`);
 // [도면 폴더 열기]와 같게: 페이지가 파일을 받아 입력 칸에 넣고 change를 일으킴
 await page.evaluate(async names => {
-  const fl = await Promise.all(names.map(async (n, i) => new File([await (await fetch('/__dwg/' + i)).blob()], n)));
+  // 하위 폴더 경로도 브라우저 폴더 선택과 같게 넘김(폴더 이름이 역할 판단 근거가 됨)
+  // DataTransfer를 거치면 webkitRelativePath가 지워지므로 페이지의 시험용 표(__relPath)로 넘김
+  window.__relPath = Object.fromEntries(names);
+  const fl = await Promise.all(names.map(async ([n], i) => new File([await (await fetch('/__dwg/' + i)).blob()], n)));
   const dt = new DataTransfer(); fl.forEach(f => dt.items.add(f));
   const inp = document.getElementById('fPlan'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
-}, files.map(f => path.basename(f)));
+}, files.map(f => [path.basename(f), path.relative(path.dirname(path.resolve(dir)), f).split(path.sep).join('/')]));
 
 // 끝났는지: 진행 막대가 멈추고 요약이 5초 동안 그대로면 끝으로 봄
 let last = '', same = 0, sum = null;

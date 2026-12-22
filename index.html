@@ -274,6 +274,7 @@ worker.onmessage = ev => {
   const m = ev.data; S.lastMsg = Date.now(); if (m.type === 'built' || m.type === 'error' || m.type === 'clusters') S.reading = false;
   if (m.type === 'progress') { status(m.msg, true); const k = /^벽·슬래브/.test(m.msg) ? 'walls' : /^면적표/.test(m.msg) ? 'area' : /층별 평면|블록을 풀어/.test(m.msg) ? 'plan' : null; if (k && S.prog && S.prog[k] !== 'done') progSet(k, 'run', (m.msg.match(/\d+\/\d+/) || [''])[0]); }
   else if (m.type === 'error') { status('오류: ' + m.msg); S.busy = false; const areaRun = S.prog && S.prog.area === 'run'; if (S.prog) for (const [k] of PROG) if (S.prog[k] === 'run') progSet(k, 'fail', m.msg); if (areaRun && S.setArea && !S.areaDone) { S.areaDone = true; singleSite(); } }
+  else if (m.type === 'xref') { (S.xref ||= {})[m.name] = { used: m.used, miss: m.miss }; renderChk(); }
   else if (m.type === 'opened') onOpened(m);
   else if (m.type === 'layers') onLayers(m);
   else if (m.type === 'clusters') onClusters(m);
@@ -288,9 +289,11 @@ worker.onmessage = ev => {
 
 // 읽는 중에 다시 읽기를 누르면 이전 작업을 끊고 새로 시작(큰 파일에 붙잡혀 멈춘 것처럼 보이는 것 방지)
 const WH = { err: worker.onerror, msg: worker.onmessage };
+// 외부참조(XREF): 폴더에서 고른 DWG 전체를 워커에 넘겨 두면, 워커가 도면 안 참조 이름과 같은 파일을 찾아 함께 읽음(File은 복사 없이 넘어감)
+const xSend = w => { if (S.xfiles && S.xfiles.length) w.postMessage({ type: 'xfiles', files: S.xfiles }); return w; };
 function resetWorker() {
   if (VIEWD) return; try { worker.terminate(); } catch (e) {}
-  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); worker.onerror = WH.err; worker.onmessage = WH.msg; S.reading = false;
+  worker = xSend(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })); worker.onerror = WH.err; worker.onmessage = WH.msg; S.reading = false;
 }
 // 응답이 오래 없으면 이유와 대처를 화면에 보여 줌(작업은 계속)
 setInterval(() => {
@@ -321,11 +324,12 @@ function openFile(f, role) {
     const big = /\.dxf$/i.test(f.name) && f.size > 60e6;
     status(`${f.name} 읽는 중` + (big ? ` · DXF ${(f.size / 1e6).toFixed(0)}MB라 오래 걸리거나 메모리가 모자랄 수 있습니다. 같은 이름의 DWG가 있으면 그쪽이 훨씬 빠릅니다` : ''), true);
     if (role === 'plan') { S.reading = true; S.lastMsg = Date.now(); }
-    worker.postMessage({ type: 'open', buf, name: f.name, role }, [buf]);
+    const ex = role === 'plan' ? (S.planExtra || []) : [];
+    Promise.all(ex.map(async g => ({ buf: await g.arrayBuffer(), name: g.name }))).then(extra => worker.postMessage({ type: 'open', buf, name: f.name, role, extra }, [buf, ...extra.map(e => e.buf)]));
   });
 }
 // 여러 파일·폴더: 이름으로 역할을 나눠 읽는다(메이커의 폴더 불러오기와 같은 흐름)
-const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { singleMode(); Object.assign(S, { secLv: null, setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
+const openMany = list => { const fs = [...list].filter(f => /\.(dwg|dxf)$/i.test(f.name)); if (!fs.length) { status('DWG·DXF 파일이 없습니다'); return; } if (fs.length > 1) window.__openDwgSet(fs); else { S.xfiles = []; S.xref = {}; S.planExtra = []; worker.postMessage({ type: 'xfiles', files: [] }); singleMode(); Object.assign(S, { secLv: null, setRoles: null, ov: null, ovFile: null, sa: null, north: null, siteLv: null, siteFile: null, place1: null, siteBusy: false, ovBusy: false }); $('sChk').hidden = true; openFile(fs[0], 'plan'); } };
 $('fPlan').onchange = e => openMany(e.target.files);
 $('fDir').onchange = e => { openMany(e.target.files); e.target.value = ''; };
 // 도면 폴더 연결: 먼저 폴더에 있어야 할 도면 종류를 보여 주고, 확인하면 폴더 선택 창
@@ -376,10 +380,12 @@ function aiTargets() {
 function aiLines(file, boxes) {
   return new Promise(async (ok, no) => {
     if (!file) { ok(null); return; }
-    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), buf = await file.arrayBuffer();
+    const w = xSend(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })), buf = await file.arrayBuffer();
     w.onmessage = e => { if (e.data.type === 'planlines') { w.terminate(); ok(e.data.boxes); } else if (e.data.type === 'error') { w.terminate(); no(new Error(e.data.msg)); } };
     w.onerror = e => { w.terminate(); no(new Error(e.message || '워커 오류')); };
-    w.postMessage({ type: 'planlines', buf, name: file.name, boxes }, [buf]);
+    // 같은 건물 다른 층 평면도 파일도 함께 보내 평면 읽기와 같은 좌표로 합침
+    const extra = file === S.planFileObj ? await Promise.all((S.planExtra || []).map(async f => ({ buf: await f.arrayBuffer(), name: f.name }))) : [];
+    w.postMessage({ type: 'planlines', buf, name: file.name, boxes, extra }, [buf, ...extra.map(e => e.buf)]);
   });
 }
 // AI 검토 그림: 평면 전체 범위(frame) → 그 안의 창(win)을 그림. overlay면 계산 결과(바닥 주황·구조벽 빨강·기타 벽 파랑)를 겹침, grid면 칸(A~H×1~8), text면 원본 글자, hi면 짚은 칸 테두리
@@ -779,7 +785,8 @@ const polyArea = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a 
 
 function onBuilt(m) {
   S.busy = false; S.ref = m.ref; S.plans = new Map(m.plans.map(p => [p.id, p]));
-  if (!S.rows.length || S.rows.some(r => !S.plans.has(r.plan))) { if (S.multi) S.rows = rowsFromTitles() || []; if (!S.rows.length) defaultRows(); }
+  // 층 구성: 평면 아래 층 제목(지하6층 평면도 등)이 있으면 그것으로, 없으면 같은 평면을 한 번씩(면적표가 있으면 나중에 면적표로 다시 묶음)
+  if (!S.rows.length || S.rows.some(r => !S.plans.has(r.plan))) { S.rows = rowsFromTitles() || []; if (!S.rows.length) defaultRows(); }
   if (S.multi && S.bi >= 0) {
     saveCur();
     if (S.multiLoading) {
@@ -1684,8 +1691,12 @@ function renderChk() {
   // 1 도면 구성
   { const R = S.setRoles || [], n = r => R.filter(x => x.r === r).length;
     const miss = [!n('ov') && '설계개요', !n('site') && '배치도', !n('plan') && '평면도', !n('level') && '단면도'].filter(Boolean);
-    items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? (S.docBusy ? ' (입면·마감 읽는 중)' : ` (입면도 층 레벨 ${S.elvLv ? S.elvLv.floors.length + '개 층' : '못 찾음'} · 외부 마감·창호 문구는 벽·외피 항목에 참고로 표시)`) : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨(없는 층은 가정값)' : ' → 층고·높이는 가정값') : ''), null,
-      (miss.length ? `없음: ${miss.join('·')}` : '필수 도면 모두 있음') + ` · 평면도 ${n('plan')}개` + (n('elev') ? ` · 입면도 ${n('elev')}개` : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨' : ' → 층고는 가정값') : '')]); }
+    // 외부참조: 읽은 것·폴더에 없어 못 읽은 것(못 읽으면 그 도면의 선이 비어 결과가 모자람)
+    const xu = new Set(), xm = new Set(); for (const v of Object.values(S.xref || {})) { v.used.forEach(n => xu.add(n)); v.miss.forEach(n => xm.add(n)); }
+    const nX = (S.setRoles || []).filter(r => r.r === 'planx').length;
+    const xTxt = (nX ? ` · 같은 건물 다른 층 평면도 ${nX}개 합쳐 읽음` : '') + (xu.size || xm.size ? ` · 외부참조 ${xu.size}개 함께 읽음` + (xm.size ? `, 폴더에 없어 못 읽음 ${xm.size}개(${[...xm].slice(0, 6).join(', ')}${xm.size > 6 ? ' 등' : ''}) → 이 파일을 연결한 폴더(하위 폴더 포함) 안에 넣거나 CAD에서 바인드해 주세요` : '') : '');
+    items.push([miss.some(m => m !== '단면도') ? 'bad' : miss.length || xm.size ? 'warn' : 'ok', '도면 구성', `설계개요 ${n('ov') ? '있음' : '없음'} · 배치도 ${n('site') ? '있음' : '없음'} · 평면도 ${n('plan')}개 · 단면도 ${n('level') ? '있음' : '없음'}` + ` · 입면도 ${n('elev') ? n('elev') + '개' : '없음'} · 마감도면 ${n('fin') ? n('fin') + '개' : '없음'}` + (n('elev') || n('fin') ? (S.docBusy ? ' (입면·마감 읽는 중)' : ` (입면도 층 레벨 ${S.elvLv ? S.elvLv.floors.length + '개 층' : '못 찾음'} · 외부 마감·창호 문구는 벽·외피 항목에 참고로 표시)`) : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨(없는 층은 가정값)' : ' → 층고·높이는 가정값') : '') + xTxt, null,
+      (miss.length ? `없음: ${miss.join('·')}` : '필수 도면 모두 있음') + ` · 평면도 ${n('plan')}개` + (n('elev') ? ` · 입면도 ${n('elev')}개` : '') + (miss.includes('단면도') ? (S.lvSrc === 'elev' ? ' → 층고는 입면도 레벨' : ' → 층고는 가정값') : '') + (xm.size ? ` · 외부참조 ${xm.size}개 없음` : '')]); }
   // 2 규모 기준값
   if (S.ov) { const o = S.ov; items.push(['ok', `규모 기준값 (설계개요 ${o.sheet || ''})`, `대지 ${f2(o.site)}㎡ · 건축 ${f2(o.bldgArea)}㎡ · 연면적 ${f2(o.gfa)}㎡ · 건폐율 ${o.bcr ?? '—'}% · 용적률 ${o.far ?? '—'}% · ${o.floors ? o.floors.text : ''} · 높이 ${o.height ?? '—'}m · 동 ${(o.bldgs || []).filter(b => b.kind === 'main').length}개 + 부속 ${(o.bldgs || []).filter(b => b.kind === 'annex').length}개` + (o.sheets && o.sheets.length > 1 ? ` (개요 ${o.sheets.length}장 중 ${o.sheet} 사용)` : ''), null,
       [o.site && `대지 ${f0(o.site)}㎡`, o.gfa && `연면적 ${f0(o.gfa)}㎡`].filter(Boolean).join(' · ') + (o.floors && o.floors.text ? ` · ${o.floors.text}` : '') + (o.height ? ` · ${o.height}m` : '')]); }
@@ -1942,12 +1953,12 @@ function startMulti(plans, site, keepWorker) {
   nextB(0);
 }
 // 폴더째 받은 DWG: 파일 이름으로 평면도·단면도·면적표를 나눈다
-const ROLE_NAME = { plan: '평면도', level: '단면도', area: '면적표', site: '배치도', ov: '설계개요', elev: '입면도', fin: '마감도면', skip: '사용 안 함' };
+const ROLE_NAME = { plan: '평면도', planx: '평면도(같은 건물 다른 층)', level: '단면도', area: '면적표', site: '배치도', ov: '설계개요', elev: '입면도', fin: '마감도면', skip: '사용 안 함' };
 // 파일 이름 점수: 평면·단면·면적 단어가 있으면 높게, 세대(UNIT)·대지·상세 등 건물 전체가 아닌 도면이면 낮게
 const NOT_BLDG = /UNIT|유닛|세대|상세|확대|부분|대지|지반|배치|동선|장애인|주차|색채|마감|구적|높이기준|용적률|조경|토목|구조|기계|전기|소방|통신|창호|목록|개요|계획도|천장|천정|반자|지붕/i;
 // 한 층만 그린 도면 이름(1층·지하·필로티·옥탑 등): "○○동"이 없으면 다른 동이 아니라 같은 건물의 층 도면으로 본다
 const FLOOR_SHEET = /\d+\s*층|지하|필로티|옥탑|기준층|(^|[^A-Za-z0-9])B\d+F?(?![A-Za-z0-9])|(^|[^A-Za-z0-9])\d+F(?![A-Za-z0-9])/i;
-function roleScore(n) {
+function roleScore(n, dir = '') {
   const s = { plan: 0, level: 0, area: 0, site: 0, ov: 0, elev: 0, fin: 0 };
   if (/설계\s*개요|건축\s*개요|면적\s*개요/.test(n)) { s.ov = 10; s.area = Math.min(s.area, 0); }
   if (/배치도/.test(n)) s.site = 10 - (/조경|주차|우수|오수|토목|전기|기계|소방|동선|장애인|색채/.test(n) ? 7 : 0);
@@ -1957,10 +1968,15 @@ function roleScore(n) {
   if (/입면/.test(n)) s.elev = 10 - (/UNIT|유닛|세대|부분|상세|확대|전개/i.test(n) ? 6 : 0);
   if (/마감표|외부\s*마감|외장|외벽\s*상세|창호\s*(도|일람|상세)|커튼\s*월/.test(n)) s.fin = 9;
   if (/평면/.test(n)) s.plan = 10 - (NOT_BLDG.test(n) ? 8 : 0) + (/층|전체|기준층/.test(n) ? 1 : 0);
+  // 파일 이름에 '평면'이 없어도 '평면' 폴더 안의 층 도면(예: 층별 평면도/지상1층~옥탑지붕층.dwg)이면 평면도 후보
+  else if (/평면/.test(dir) && !/배치|단면|입면|면적|개요/.test(dir) && FLOOR_SHEET.test(n) && !/UNIT|유닛|세대|상세|확대|부분|천장|천정|반자|구조|기계|전기|소방|조경|토목|주차|구적/i.test(n)) s.plan = 8;
   return s;
 }
 window.__openDwgSet = files => {
-  S.set = files.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(f => ({ f, role: 'skip', sc: roleScore(f.name.normalize('NFC')) }));
+  S.xfiles = files.filter(f => /\.dwg$/i.test(f.name)); S.xref = {};
+  S.set = files.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(f => ({ f, role: 'skip', sc: roleScore(f.name.normalize('NFC'), (f.webkitRelativePath || (window.__relPath && window.__relPath[f.name]) || '').normalize('NFC').split('/').slice(0, -1).join('/')) }));
+  // 이름이 XREF로 시작하는 파일은 다른 도면이 참조로 끼워 쓰는 원본 → 역할 후보에서 빼고, 참조한 도면을 읽을 때 함께 읽음
+  let nX = 0; for (const x of S.set) if (/^X-?REF[-_ ]/i.test(x.f.name.normalize('NFC'))) { x.xr = true; nX++; for (const r in x.sc) x.sc[r] = -10; }
   // 같은 이름의 DWG가 있는 DXF는 사본이므로 후보에서 뺌(DXF는 훨씬 크고 느림). DWG가 없어도 아주 큰 DXF는 뒤로
   const stem = n => n.normalize('NFC').replace(/\.(dwg|dxf)$/i, '').toLowerCase();
   const dwgStems = new Set(S.set.filter(x => /\.dwg$/i.test(x.f.name)).map(x => stem(x.f.name)));
@@ -1977,28 +1993,33 @@ window.__openDwgSet = files => {
   const names = new Set(pc.map(x => bNameOf(x.f.name)));
   const isDong = x => /동$/.test(bNameOf(x.f.name)), floorOnly = pc.filter(x => !isDong(x) && FLOOR_SHEET.test(x.f.name.normalize('NFC')));
   if (pc.length > 1 && names.size === pc.length && !floorOnly.length) pc.forEach(x => { x.role = 'plan'; });
-  const splitNote = pc.length > 1 && names.size === pc.length && floorOnly.length ? `${floorOnly.map(x => x.f.name).join(', ')}: 동 이름 없이 층만 있어 같은 건물로 봄(다른 동이면 평면도로 바꾸세요). ` : '';
+  // 같은 건물의 층 도면이 여러 파일(지하층 / 지상층 등): 평면도 하나 + 나머지는 '같은 건물 다른 층'으로 합쳐 읽음
+  // (동 이름이 없고 층만 있거나, 평면도와 동 이름이 같은 파일 — 예: '전동 지하층' / '전동 지상1층~옥탑')
+  else if (pc.length > 1) { const main = pc.find(x => x.role === 'plan'); if (main) pc.forEach(x => { if (x !== main && (floorOnly.includes(x) || bNameOf(x.f.name) === bNameOf(main.f.name)) && FLOOR_SHEET.test(x.f.name.normalize('NFC'))) x.role = 'planx'; }); }
+  const px = S.set.filter(x => x.role === 'planx'), splitNote = px.length ? `${px.map(x => x.f.name).join(', ')}: 평면도와 같은 건물의 다른 층 도면으로 보고 합쳐 읽음(다른 동이면 평면도로 바꾸세요). ` : '';
   const nPlan = S.set.filter(x => x.role === 'plan').length;
-  S.setNote = (miss.length ? `못 고른 것: ${miss.join(', ')} · 목록에서 골라 주세요. ` : '') + splitNote + (nPlan > 1 ? `평면도 ${nPlan}개 → 동별로 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 세움(단면도·면적표는 아직 안 씀). ` : '') + (nDup ? `DWG 사본인 DXF ${nDup}개 건너뜀.` : '');
+  S.setNote = (miss.length ? `못 고른 것: ${miss.join(', ')} · 목록에서 골라 주세요. ` : '') + splitNote + (nPlan > 1 ? `평면도 ${nPlan}개 → 동별로 ${S.set.some(x => x.role === 'site') ? '배치도 위치에' : '나란히'} 세움(단면도·면적표는 아직 안 씀). ` : '') + (nDup ? `DWG 사본인 DXF ${nDup}개 건너뜀. ` : '') + (nX ? `외부참조 원본 ${nX}개는 참조하는 도면을 읽을 때 함께 읽음.` : '');
   renderSet();
   if (S.set.some(x => x.role === 'plan')) runSet(); else status('평면도로 쓸 DWG를 목록에서 고른 뒤 [이 구성으로 다시 읽기]를 누르세요');
 };
 function renderSet() {
   $('setBox').hidden = !S.set || !S.set.length; if (!S.set) return;
-  const ord = { ov: 0, site: 1, plan: 2, level: 3, area: 4, elev: 5, fin: 6, skip: 7 };
+  const ord = { ov: 0, site: 1, plan: 2, planx: 2.5, level: 3, area: 4, elev: 5, fin: 6, skip: 7 };
   S.set.sort((a, b) => ord[a.role] - ord[b.role] || a.f.name.localeCompare(b.f.name, 'ko'));
   const wasOpen = !!$('setTbl').querySelector('details[open]');
   const row = (x, i) => `<tr><td style="padding:2px 4px;word-break:break-all${x.role !== 'skip' ? ';font-weight:600' : ';color:var(--mut)'}">${esc(x.f.name)} <span class="hint">${(x.f.size / 1e6).toFixed(1)}MB</span></td><td style="width:96px"><select data-si="${i}" style="min-height:28px;padding:2px 4px;font-size:12px">${Object.entries(ROLE_NAME).map(([k, v]) => `<option value="${k}"${k === x.role ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`;
   const tb = rs => `<table style="width:100%;font-size:12px;border-collapse:collapse">${rs.map(([x, i]) => row(x, i)).join('')}</table>`;
   const all = S.set.map((x, i) => [x, i]), used = all.filter(([x]) => x.role !== 'skip'), skip = all.filter(([x]) => x.role === 'skip');
   $('setTbl').innerHTML = tb(used) + (skip.length ? `<details style="margin-top:4px"${wasOpen ? ' open' : ''}><summary class="hint" style="cursor:pointer">사용 안 함 ${skip.length}개</summary>${tb(skip)}</details>` : '') + (S.setNote ? `<p class="hint" style="margin-top:4px">${esc(S.setNote)}</p>` : '');
-  $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
+  $('setTbl').querySelectorAll('[data-si]').forEach(el => el.onchange = () => { const r = el.value, x = S.set[+el.dataset.si]; if (r !== 'skip' && r !== 'plan' && r !== 'planx' && r !== 'elev' && r !== 'fin') S.set.forEach(o => { if (o !== x && o.role === r) o.role = 'skip'; }); x.role = r; renderSet(); });
 }
 function runSet() {
   const get = r => (S.set.find(x => x.role === r) || {}).f;
   const plan = get('plan'), level = get('level'), area = get('area');
   if (!plan) { status('평면도로 쓸 DWG를 고르세요'); return; }
   const plans = S.set.filter(x => x.role === 'plan').map(x => x.f);
+  // 같은 건물 다른 층 평면도(지하층·지상층 파일이 나뉜 경우): 평면도와 합쳐 한 도면처럼 읽음(여러 동 모드에서는 아직 안 씀)
+  S.planExtra = plans.length > 1 ? [] : S.set.filter(x => x.role === 'planx').map(x => x.f);
   // 1단계: 설계개요(규모 기준값)를 먼저 읽어 둠 — 이후 단계는 이 숫자와 대조
   S.ctx = null; S.locAddr = ''; $('locAddr').value = ''; S.ov = null; S.sa = null; S.north = null; S.ovFile = get('ov') || null; S.setRoles = S.set.map(x => ({ n: x.f.name, r: x.role }));
   S.lvSrc = ''; S.comUser = null; readDocs(S.set.filter(x => x.role === 'elev' || x.role === 'fin'));
@@ -2021,7 +2042,7 @@ function readDocs(list) {
   try { if (docW) docW.terminate(); } catch (e) {}
   docW = null; S.docs = []; S.elvLv = null; S.docBusy = list.length;
   if (!list.length) return;
-  docW = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  docW = xSend(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
   docW.onmessage = ev => { const m = ev.data; if (m.type !== 'doc') return; S.docs.push(m); S.docBusy = Math.max(0, S.docBusy - 1);
     if (m.lv && (!S.elvLv || m.lv.floors.length > S.elvLv.floors.length)) { S.elvLv = { ...m.lv, name: m.name };
       if (!S.multi && S.area && S.area.groups && S.area.groups.length && S.plans.size) { rowsFromArea(); renderRows(); updateScene(); showTotal(); } }
@@ -2071,7 +2092,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
     <li>층고 근거(단면도·입면도 레벨)가 없으면 높이는 가정값이라 ⚠로 남습니다. 개요 최고높이에 맞는 층고는 제안만 하고 자동으로 넣지 않습니다.</li>
     <li>외곽·배치·층 묶음은 구조벽(콘크리트) 레이어로 계산합니다. 레이어 이름이 독특하면 결과가 흔들릴 수 있습니다.</li>
     <li>외피는 창호 선이 지나는 곳만 유리로 보고, 근거 없는 구간은 같은 평면에서 많은 재료로 추정합니다.</li>
-    <li>PDF는 읽지 못하고, 외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
+    <li>PDF는 읽지 못합니다. 외부참조(XREF)는 연결한 폴더(하위 폴더 포함)에 같은 이름의 DWG가 있으면 함께 읽고, 없으면 도면 구성 항목에 이름을 알려 줍니다.</li>
     <li>[AI 설정]: [AI 검토]에 쓸 Anthropic API 키를 넣습니다. 키는 이 브라우저에만 두고 api.anthropic.com으로만 보냅니다. [AI 검토]는 평면마다 원본 선 위에 계산 결과를 겹친 그림을 Claude가 보고 바닥 외곽 빠짐·넘침, 바닥 밖 벽, 인식 못 한 벽을 칸(A1~H8)으로 짚습니다. 진행 막대가 끝나면 오른쪽에 목록이 생기고, 항목을 누르면 현재 결과와 원본 도면을 나란히 보며 [반영]·[아님]·[보류]를 고릅니다. 바닥 빠짐·넘침은 [반영]하면 도면 선으로 닫힌 구역을 바닥에 넣거나 빼고(체크리스트 ⚠ AI 검토 보정), 결과와 판단은 같은 도면이면 새로고침 뒤에도 남습니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" id="helpClose" class="pri">닫기</button></div>
@@ -2113,7 +2134,7 @@ window.__demo = async () => { await loadSample(); const x = toProposal(); PARENT
   <ul>
     <li>여러 동이면 동마다 평면도 파일을 따로 두고, 파일 이름에 동 이름을 넣어 주세요.</li>
     <li>PDF는 읽지 못합니다. DWG(또는 DXF)가 든 폴더를 골라 주세요.</li>
-    <li>외부참조(XREF)는 바인드된 도면만 읽습니다.</li>
+    <li>외부참조(XREF)는 폴더 안 같은 이름의 DWG로 찾아 읽습니다. 지하층·지상층처럼 한 건물의 평면도가 여러 파일이면 합쳐 읽습니다.</li>
     <li>역할이 틀리게 나뉘면 읽은 뒤 목록에서 바꿀 수 있습니다.</li>
   </ul>
   <div class="row" style="margin-top:14px;justify-content:space-between">

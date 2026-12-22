@@ -6,7 +6,8 @@ import CL from './lib/clipper/clipper.mjs';
 const SKIP = new Set(['TEXT','MTEXT','ATTRIB','ATTDEF','DIMENSION','LEADER','MULTILEADER','HATCH','VIEWPORT','POINT','WIPEOUT','SOLID','ACAD_TABLE','IMAGE','OLE2FRAME','REGION','3DSOLID','MESH','RAY','XLINE','TOLERANCE']);
 
 export function normLayer(name) {
-  const i = name.lastIndexOf('$');
+  // 바인드 사본(블록$0$레이어)과 외부참조(참조이름|레이어) 앞부분을 떼어 원래 레이어 이름으로
+  const i = Math.max(name.lastIndexOf('$'), name.lastIndexOf('|'));
   return i >= 0 ? name.slice(i + 1) : name;
 }
 
@@ -84,7 +85,8 @@ export function flattenBlock(ix, rootName, opt = {}) {
   const closed = []; // {l, pts}
   const texts = []; // {t, x, y, l}
   const lid = name => { let id = layerIds.get(name); if (id === undefined) { id = layerNames.length; layerIds.set(name, id); layerNames.push(name); } return id; };
-  const hidden = name => { const l = ix.layers.get(name); return !!(l && (l.frozen || l.off)); };
+  // 외부참조 안의 레이어는 원 도면(호스트)에 '참조이름|레이어'로 켜기·끄기 상태가 저장돼 있음 → 그것을 먼저 봄
+  const hidden = (X, name) => { const l = ix.layers.get(X.pre + name) || (X.pre ? X.ix.layers.get(name) : null); return !!(l && (l.frozen || l.off)); };
   const ap = (m, x, y) => [m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]];
   const push = (m, pts, L, isClosed) => {
     let prev = ap(m, pts[0][0], pts[0][1]);
@@ -97,32 +99,40 @@ export function flattenBlock(ix, rootName, opt = {}) {
     if (isClosed && tp.length >= 4) closed.push({ l: L, pts: tp });
   };
   let guard = 0;
-  const walk = (ents, m, parentLayer, depth) => {
+  const walk = (ents, m, parentLayer, depth, X) => {
     if (depth > 14) return;
     for (const e of ents) {
       if (++guard > 6e6) return;
       if (e.isVisible === false) continue;
       const raw = e.layer || '0';
-      if (hidden(raw)) continue;
-      const lay = (raw === '0' && parentLayer) ? parentLayer : raw;
+      if (hidden(X, raw)) continue;
+      const lay = (raw === '0' && parentLayer) ? parentLayer : X.pre + raw;
       const t = e.type;
       const flip = e.extrusionDirection && e.extrusionDirection.z < -0.5;
       // 표(ACAD_TABLE): 칸 글자·선은 표가 가리키는 숨은 블록(*T…)에 있음 → 표 위치에 그 블록을 끼워 넣은 것처럼 펼침
       if (t === 'ACAD_TABLE') {
-        const b = ix.byHandle && e.blockRecordHandle != null ? ix.byHandle.get(String(e.blockRecordHandle)) : null; if (!b || !b.entities) continue;
+        const b = X.ix.byHandle && e.blockRecordHandle != null ? X.ix.byHandle.get(String(e.blockRecordHandle)) : null; if (!b || !b.entities) continue;
         const ip = e.startPoint || e.insertionPoint || { x: 0, y: 0 }, dv = e.directionVector, ang = dv && (dv.x || dv.y) ? Math.atan2(dv.y, dv.x) : 0;
-        walk(b.entities, mul(m, mul(tr(ip.x, ip.y), rot(ang))), lay, depth + 1);
+        walk(b.entities, mul(m, mul(tr(ip.x, ip.y), rot(ang))), lay, depth + 1, X);
         continue;
       }
       if (t === 'INSERT') {
-        const b = ix.blocks.get(e.name); if (!b || !b.entities) continue;
+        let b = X.ix.blocks.get(e.name), X2 = X; if (!b) continue;
+        // 외부참조(블록 표시 4): 워커가 폴더에서 같은 이름의 DWG를 읽어 ix.xrefs에 넣어 둠 → 그 도면의 모형 공간을 이 자리에 펼침
+        // 다른 참조 안에 '오버레이'(표시 8)로 붙은 참조는 CAD에서도 안 보이므로 뺌
+        if (b.flags & 4) {
+          const xr = X.ix.xrefs && X.ix.xrefs.get(e.name); if (!xr || (depth > 0 && X.pre && (b.flags & 8))) continue;
+          const xm = xr.blocks.get('*Model_Space');
+          X2 = { ix: xr, pre: e.name + '|' }; b = { entities: (xm && xm.entities) || xr.db.entities || [], basePoint: b.basePoint };
+        }
+        if (!b.entities) continue;
         const bp = b.basePoint || { x: 0, y: 0 };
         const ip = e.insertionPoint;
         const nc = Math.max(1, e.columnCount || 1), nr = Math.max(1, e.rowCount || 1);
         for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
           let local = mul(tr(ip.x + c*(e.columnSpacing||0), ip.y + r*(e.rowSpacing||0)), mul(rot(e.rotation || 0), mul(sc(e.xScale || 1, e.yScale || 1), tr(-bp.x, -bp.y))));
           if (flip) local = mul(MIRX, local);
-          walk(b.entities, mul(m, local), lay, depth + 1);
+          walk(b.entities, mul(m, local), lay, depth + 1, X2);
         }
         continue;
       }
@@ -151,17 +161,31 @@ export function flattenBlock(ix, rootName, opt = {}) {
       }
     }
   };
-  walk(ents0, I, null, 0);
+  walk(ents0, I, null, 0, { ix, pre: '' });
   return { seg: Float64Array.from(seg), segL: Uint16Array.from(segL), closed, texts, layerNames };
+}
+
+// 같은 건물의 평면이 여러 파일(예: 지하층 / 지상층)에 나뉘어 있을 때: 펼친 결과를 하나로 합침.
+// 좌표가 겹치지 않게 b를 a의 오른쪽(평면 범위 + 여유)으로 옮김 → 층별 평면 찾기·층 맞춤(그리드)은 한 도면처럼 그대로 동작
+export function mergeFlat(a, b) {
+  const box = f => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity; const S = f.seg; for (let i = 0; i < S.length; i += 2) { const x = S[i], y = S[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; } return { x0, y0, x1 }; };
+  const A = box(a), B = box(b); if (!isFinite(B.x0)) return a; if (!isFinite(A.x0)) return b;
+  const dx = A.x1 + Math.max(100000, 0.1 * (A.x1 - A.x0)) - B.x0, dy = A.y0 - B.y0;
+  const names = a.layerNames.slice(), idx = new Map(names.map((n, i) => [n, i]));
+  const map = b.layerNames.map(n => { let i = idx.get(n); if (i === undefined) { i = names.length; names.push(n); idx.set(n, i); } return i; });
+  const seg = new Float64Array(a.seg.length + b.seg.length); seg.set(a.seg);
+  for (let i = 0, o = a.seg.length; i < b.seg.length; i += 2, o += 2) { seg[o] = b.seg[i] + dx; seg[o + 1] = b.seg[i + 1] + dy; }
+  const segL = new Uint16Array(a.segL.length + b.segL.length); segL.set(a.segL); for (let i = 0; i < b.segL.length; i++) segL[a.segL.length + i] = map[b.segL[i]];
+  return { seg, segL, layerNames: names, closed: a.closed.concat(b.closed.map(c => ({ l: map[c.l], pts: c.pts.map(p => [p[0] + dx, p[1] + dy]) }))), texts: a.texts.concat(b.texts.map(t => ({ ...t, x: t.x + dx, y: t.y + dy, l: map[t.l] }))) };
 }
 
 // ───────── 2. 레이어 분류 ─────────
 export function classifyLayer(name) {
   const n = normLayer(name);
   if (/해치|HATCH|HAT\b|패턴|PTN|TEXT|문자|DIM|치수|SYM/i.test(n)) return 'etc';
-  if (/CONC|벽콘|콘크리트|RC[-_ ]?W|S[-_]WALL|구조벽|기둥|COL(UMN)?\b/i.test(n)) return 'struct';
+  if (/CONC|벽콘|콘크리트|RC[-_ ]?W|S[-_]WALL|구조벽|기둥|COL(UMN)?\b|(^|[-_ ])CON([-_ ]|$)/i.test(n)) return 'struct';
   if (/판넬|패널|PANEL|샌드위치|SANDWICH/i.test(n)) return 'panel';
-  if (/WALL|벽|조적|MASN|DRY|석고|ALC|블록|BLOCK|칸막이|PARTITION/i.test(n)) return 'wall';
+  if (/WALL|[DB]WAL\b|벽|조적|MASN|DRY|석고|ALC|블록|BLOCK|칸막이|PARTITION/i.test(n)) return 'wall';
   if (/커튼\s*박스|CURTAIN[-_ ]?BOX/i.test(n)) return 'etc';
   if (/WIN|창호|DOOR|문|커튼|CW\b/i.test(n)) return 'open';
   if (/GRID|중심선|CEN|AXIS|통심/i.test(n)) return 'grid';
@@ -643,6 +667,8 @@ export function extractLevels(ix) {
   const visit = ents => { for (const e of ents || []) if (e.type === 'TEXT' || e.type === 'MTEXT') scan(e.text); else if (e.type === 'ATTRIB' && e.text) scan(e.text.text); };
   visit(ix.db.entities);
   for (const b of ix.blocks.values()) visit(b.entities);
+  // 외부참조 도면(워커가 폴더에서 읽어 둔 것)의 레벨 글자도 함께
+  for (const xr of (ix.xrefs || new Map()).values()) { visit(xr.db.entities); for (const b of xr.blocks.values()) visit(b.entities); }
   const list = [...vals.entries()].map(([v, c]) => ({ v, c })).sort((a, b) => a.v - b.v);
   // 가장 흔한 층고(연속 레벨 차)
   const diffs = new Map();
@@ -1261,7 +1287,7 @@ export function extractAreaPlan(ix) {
     if (out.length > 2 && Math.hypot(out[0][0] - out.at(-1)[0], out[0][1] - out.at(-1)[1]) < 1) out.pop();
     return out.length > 2 ? out : null;
   };
-  const walk = (ents, m, parentLayer, depth) => {
+  const walk = (ents, m, parentLayer, depth, X) => {
     if (depth > 12) return;
     for (const e of ents) {
       if (++guard > 3e6) return;
@@ -1270,11 +1296,13 @@ export function extractAreaPlan(ix) {
       const lay = normLayer((raw === '0' && parentLayer) ? parentLayer : raw);
       if (e.type === 'INSERT') {
         if (/^xr-form|폼|표 열/.test(e.name)) continue;
-        const b = ix.blocks.get(e.name); if (!b || !b.entities) continue;
+        let b = X.blocks.get(e.name), X2 = X; if (!b) continue;
+        if (b.flags & 4) { const xr = X.xrefs && X.xrefs.get(e.name); if (!xr) continue; const xm = xr.blocks.get('*Model_Space'); X2 = xr; b = { entities: (xm && xm.entities) || xr.db.entities || [], basePoint: b.basePoint }; }
+        if (!b.entities) continue;
         const bp = b.basePoint || { x: 0, y: 0 }, ip = e.insertionPoint;
         let local = mul(tr(ip.x, ip.y), mul(rot(e.rotation || 0), mul(sc(e.xScale || 1, e.yScale || 1), tr(-bp.x, -bp.y))));
         if (e.extrusionDirection && e.extrusionDirection.z < -0.5) local = mul(MIRX, local);
-        walk(b.entities, mul(m, local), lay, depth + 1);
+        walk(b.entities, mul(m, local), lay, depth + 1, X2);
       } else if (e.type === 'HATCH') {
         const loops = (e.boundaryPaths || []).map(bp => loopOf(m, bp)).filter(Boolean);
         if (loops.length) hatches.push({ L: lay, loops });
@@ -1285,7 +1313,7 @@ export function extractAreaPlan(ix) {
       }
     }
   };
-  walk(ix.blocks.get('*Model_Space')?.entities || ix.db.entities || [], I, null, 0);
+  walk(ix.blocks.get('*Model_Space')?.entities || ix.db.entities || [], I, null, 0, ix);
   // 해치 → 조각(바깥 고리 + 그 안의 구멍)
   const pieces = [];
   for (const h of hatches) {
