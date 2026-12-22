@@ -294,7 +294,8 @@ self.onmessage = async ev => {
       const inF = (t, f) => !f || frameOf(t.x, t.y) === f;
       // 평면 둘레 글자 중 '층 제목'으로 인정하는 것: N층·NF로 시작, 지붕·옥탑으로 시작하거나 지붕으로 끝남
       // ('1단용-지붕형' 같은 기호 설명이나 '(PIT평면도)' 같은 참조 표시는 제목이 아님)
-      const OWN = t => /^(지하|지상)?\s*\d+\s*(~\s*\d+\s*)?(층|F\b)|^(옥탑|지붕|ROOF|PH\b|펜트)|지붕$/i.test(String(t).trim());
+      // 'NF 지붕'·'6층 지붕'처럼 층 번호로 시작해 지붕으로 끝나는 글자는 평면 옆에 보이는 아래층 지붕 표시라 제목이 아님(장 제목을 따름)
+      const OWN = t => { t = String(t).trim(); if (/^(지하|지상)?\s*\d+\s*(층|F)/i.test(t) && /지붕/.test(t)) return false; return /^(지하|지상)?\s*\d+\s*(~\s*\d+\s*)?(층|F\b)|^(옥탑|지붕|ROOF|PH\b|펜트)/i.test(t); };
       // 모든 'OO 평면도' 제목(PIT·기준층 평면도 포함): 가장 가까운 제목이 층 제목일 때만 그 층으로 봄
       // 외부참조 안의 '평면도' 글자는 참조 도면 자신의 표시(장마다 같은 자리에 겹쳐 있음)라, 이 도면에 제목이 있으면 후보에서 뺌
       const isX = t => String((flat.layerNames || [])[t.l] || '').includes('|');
